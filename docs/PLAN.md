@@ -16,3 +16,6 @@ B Core: capture tracking events, QR labels, public lookup, issue cases. Proof: c
 C Hardening: shared database deployment, managed auth, staff administration, rate limiting, corrections, CI required checks; no real customers until complete.
 ## Verification
 Typecheck, production build, pure transition/permission tests, browser walkthrough at 390×844 and 1280×900 with light/dark. Report gaps rather than claiming completion. No force push to main.
+
+## Visual refinement
+- 2026-12-19: Refine the public journey to place tracking results above the fold, add a status-accurate milestone tracker, and make overview metrics actionable. Keep one orange brand accent, an editorial courier photograph, subdued logistic motifs, a responsive navigation and both themes. No fabricated metrics or changes to the delivery model.

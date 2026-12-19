@@ -74,10 +74,11 @@ export default async function Detail({
             <strong className="mono">{parcel.tracking}</strong>
             <p>{parcel.destination}</p>
             <CopyButton value={parcel.tracking} label="Copy tracking number" />
+            <CopyButton value={"https://parceliq-tracking.vercel.app/?tracking="+parcel.tracking} label="Copy tracking link" />
             <PrintLabel />
             <Link
               className="inline-link"
-              href={"/?tracking=" + parcel.tracking}
+              href={"https://parceliq-tracking.vercel.app/?tracking=" + parcel.tracking}
             >
               View public tracking
             </Link>

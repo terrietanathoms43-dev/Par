@@ -133,3 +133,25 @@ test("the server renders an empty owner dashboard, staff forms and actual lookup
   const unknown = await get("/?tracking=PQ-" + "F".repeat(24));
   assert.ok(unknown.body.includes("Parcel not found"));
 });
+test("customer API sends only the public timeline for an exact tracking number", async () => {
+  const { tracking } = await db
+    .prepare("SELECT tracking FROM shipments LIMIT 1")
+    .first();
+  const query = (code) =>
+    mf.dispatchFetch("https://unit.test/api/tracking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tracking: code }),
+    });
+  const response = await query(tracking);
+  assert.equal(response.status, 200);
+  const { result } = await response.json();
+  assert.equal(result.tracking, tracking);
+  assert.equal(result.timeline[0].facility, "public-depot");
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /private-|example.invalid|test-owner/,
+  );
+  assert.equal((await query("")).status, 400);
+  assert.equal((await query("PQ-" + "A".repeat(24))).status, 404);
+});

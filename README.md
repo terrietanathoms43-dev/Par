@@ -33,3 +33,9 @@ Run npm run dev for local UI work. Mock sign-in is disabled. Use the integration
 - Register a genuine parcel, print its label, scan it on the devices staff use and compare the public history. Verify camera permission denial and manual entry.
 - Confirm the backup retention policy and perform a recovery drill with an isolated copy before relying on the service as the only record. Review failed operations and monitor hosting limits as usage grows.
 - Keep customer data out of logs and handle access or data retention changes with the owner.
+
+## Customer tracking
+
+The customer portal at https://parceliq-tracking.vercel.app uses the same React tracking screen and sends an exact number to its server-only /api/track endpoint. The Vercel function requests the fixed Sites POST /api/tracking route using the production-only sensitive variable PARCELIQ_SITE_API_TOKEN. That service credential is sent only to the configured ParcelIQ site and provides no staff identity. Never expose it to the browser, put it in Git or use it for any other origin.
+
+Build with node tracking/build.mjs. Deploy only out/portal to the parceliq-tracking Vercel project, separately from the Sites Worker. If either hostname changes, update staff links, customer links and the fixed API origin together. Confirm authorization and unknown-number responses after a deployment. The staff workspace is https://parceliq.terrietanathoms43.chatgpt.site/staff/sign-in.

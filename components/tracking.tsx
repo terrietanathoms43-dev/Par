@@ -1,0 +1,258 @@
+import Image from "next/image";
+import Link from "next/link";
+
+import {
+  ArrowUpRight,
+  Search,
+  Package,
+  Truck,
+  MapPin,
+  CheckCircle2,
+  ShieldCheck,
+  ScanLine,
+  Headphones,
+  ArrowLeft,
+} from "lucide-react";
+import {
+  Brand,
+  ThemeToggle,
+  Badge,
+  Timeline,
+  ShipmentProgress,
+  CopyButton,
+} from "@/components/ui";
+import { formatDate } from "@/lib/domain";
+export type PublicResult =
+  | {
+      tracking: string;
+      status: string;
+      facility: string;
+      updatedAt: number;
+      timeline: { status: string; facility: string; createdAt: number }[];
+    }
+  | null
+  | "limited"
+  | "error"
+  | "loading";
+function TrackingForm({ lookup = "" }: { lookup?: string }) {
+  return (
+    <form className="track-form" action="/">
+      <label htmlFor="tracking">Tracking number</label>
+      <div className="track-input">
+        <Search size={20} />
+        <input
+          id="tracking"
+          name="tracking"
+          placeholder="Enter your tracking number"
+          defaultValue={lookup}
+          required
+          maxLength={40}
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <button className="button primary" type="submit">
+          Track
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function TrackingPage({
+  lookup,
+  result,
+}: {
+  lookup: string;
+  result: PublicResult;
+}) {
+  return (
+    <div className="public-page">
+      <header className="public-header">
+        <Brand />
+        <div className="public-nav">
+          <Link href="/" className="public-nav-link">
+            Track a parcel
+          </Link>
+          <Link href="/staff/sign-in" className="public-nav-link">
+            Staff portal <ArrowUpRight size={14} />
+          </Link>
+          <ThemeToggle />
+        </div>
+      </header>
+      <main className="public-main">
+        {lookup ? (
+          <section className="tracking-layout">
+            <div className="tracking-top">
+              <Link href="/" className="inline-link">
+                <ArrowLeft size={16} /> Track another parcel
+              </Link>
+              <TrackingForm lookup={lookup} />
+            </div>
+            {result === "loading" ? (
+              <section className="panel no-tracking" role="status">
+                Looking up your parcel…
+              </section>
+            ) : result === "error" ? (
+              <section className="panel no-tracking">
+                <h1>Tracking is temporarily unavailable</h1>
+                <p>Try again in a moment.</p>
+              </section>
+            ) : result === "limited" ? (
+              <section className="panel no-tracking">
+                <h1>Too many tracking requests</h1>
+                <p>Try again in one minute.</p>
+              </section>
+            ) : result ? (
+              <>
+                <section className="tracking-ticket panel">
+                  <div className="ticket-head">
+                    <div>
+                      <p className="ticket-overline">Shipment</p>
+                      <div className="tracking-id">
+                        <h1>{result.tracking}</h1>
+                        <CopyButton value={result.tracking} />
+                      </div>
+                    </div>
+                    <Badge status={result.status} />
+                  </div>
+                  <div className="ticket-current">
+                    <div className="ticket-icon">
+                      <Truck size={35} strokeWidth={1.6} />
+                    </div>
+                    <div>
+                      <h2>{result.status}</h2>
+                      <p>
+                        <MapPin size={15} /> {result.facility} <span>·</span>{" "}
+                        {formatDate(result.updatedAt)}
+                      </p>
+                    </div>
+                  </div>
+                  <ShipmentProgress status={result.status} />
+                </section>
+                <div className="tracking-details">
+                  <section className="panel timeline-panel">
+                    <div className="panel-head">
+                      <h2>Shipment history</h2>
+                      <span className="muted">
+                        {result.timeline.length} updates
+                      </span>
+                    </div>
+                    <div className="panel-body">
+                      <Timeline events={result.timeline} />
+                    </div>
+                  </section>
+                  <aside className="panel tracking-help">
+                    <div className="help-icon">
+                      <Headphones size={24} />
+                    </div>
+                    <h2>Need help with your delivery?</h2>
+                    <p>
+                      Keep your tracking number handy when contacting the
+                      courier. Delivery staff can use it to investigate an
+                      exception.
+                    </p>
+                    <CopyButton
+                      value={result.tracking}
+                      label="Copy tracking number"
+                    />
+                  </aside>
+                </div>
+              </>
+            ) : (
+              <section className="panel no-tracking">
+                <div className="help-icon">
+                  <Package size={30} />
+                </div>
+                <h1>Parcel not found</h1>
+                <p>Double-check your tracking number and try again.</p>
+                <Link href="/" className="button secondary">
+                  Track another parcel
+                </Link>
+              </section>
+            )}
+          </section>
+        ) : (
+          <>
+            <section className="hero">
+              <div className="hero-copy">
+                <h1>
+                  Good things
+                  <br />
+                  are <em>on the way.</em>
+                </h1>
+                <p>
+                  Follow your parcel from its first scan to your doorstep. All
+                  the updates you need, in one place.
+                </p>
+                <div className="tracking-widget">
+                  <TrackingForm />
+                </div>
+                <div className="hero-trust">
+                  <ShieldCheck size={17} /> Your personal delivery information
+                  stays private.
+                </div>
+              </div>
+              <div className="hero-image">
+                <Image
+                  fill
+                  unoptimized
+                  src="/parcel-hero.webp"
+                  alt="Freshly packed parcels ready for delivery at a courier depot"
+                  fetchPriority="high"
+                  className="hero-photo"
+                />
+                <div className="photo-caption">
+                  <div className="photo-icon">
+                    <Package size={22} />
+                  </div>
+                  <div>
+                    <strong>Track every milestone</strong>
+                    <small>From registration to delivery</small>
+                  </div>
+                  <CheckCircle2 size={20} className="photo-check" />
+                </div>
+              </div>
+            </section>
+            <section className="milestone-strip" aria-label="Parcel journey">
+              <div>
+                <span className="milestone-icon">
+                  <Package size={21} />
+                </span>
+                <strong>Registered</strong>
+                <small>Parcel enters the system</small>
+              </div>
+              <div>
+                <span className="milestone-icon">
+                  <ScanLine size={21} />
+                </span>
+                <strong>Scanned</strong>
+                <small>Updates at each facility</small>
+              </div>
+              <div>
+                <span className="milestone-icon">
+                  <Truck size={21} />
+                </span>
+                <strong>In transit</strong>
+                <small>Moving to its destination</small>
+              </div>
+              <div>
+                <span className="milestone-icon">
+                  <CheckCircle2 size={21} />
+                </span>
+                <strong>Delivered</strong>
+                <small>Journey completed</small>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+      <footer className="public-footer">
+        <Brand />
+        <Link href="/staff/sign-in">
+          Staff portal <ArrowUpRight size={14} />
+        </Link>
+      </footer>
+    </div>
+  );
+}

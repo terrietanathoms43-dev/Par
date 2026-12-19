@@ -156,8 +156,8 @@ export function CopyButton({
       className={
         label ? "button secondary copy-button" : "icon-button copy-button"
       }
-      title={message || "Copy tracking number"}
-      aria-label={message || "Copy tracking number"}
+      title={message || label || "Copy tracking number"}
+      aria-label={message || label || "Copy tracking number"}
       onClick={copy}
     >
       {message === "Copied" ? <Check size={16} /> : <Copy size={16} />}{" "}

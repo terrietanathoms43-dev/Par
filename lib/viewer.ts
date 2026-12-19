@@ -1,28 +1,62 @@
-// Session tokens are never stored in plaintext; the demo is explicitly gated.
-import {cookies} from "next/headers";
-import {redirect} from "next/navigation";
-import {createHash,randomBytes} from "node:crypto";
-import {and,eq,gt} from "drizzle-orm";
-import {getDB} from "@/db";
-import {sessions,staff} from "@/db/schema";
-import type {Role} from "./domain";
-export type Viewer={id:string;orgId:string;name:string;role:Role};
-const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
-const name="parcel_session";
-export const demoEnabled=()=> process.env.PARCELIQ_DEMO==="1" || process.env.NODE_ENV!=="production";
-export async function getViewer():Promise<Viewer|null>{
- const token=(await cookies()).get(name)?.value;if(!token)return null;
- const db=await getDB();
- const [row]=await db.select({id:staff.id,orgId:staff.orgId,name:staff.name,role:staff.role}).from(sessions).innerJoin(staff,eq(sessions.staffId,staff.id)).where(and(eq(sessions.hash,digest(token)),gt(sessions.expiresAt,new Date()))).limit(1);
- if(!row || !["admin","operations","support"].includes(row.role))return null;
- return {...row,role:row.role as Role};
+import { env } from "cloudflare:workers";
+import { redirect } from "next/navigation";
+import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { org, type Viewer } from "./records";
+export type { Viewer } from "./records";
+export function database() {
+  if (!env.DB) throw new Error("Database is unavailable.");
+  return env.DB;
 }
-export async function requireViewer(){const viewer=await getViewer();if(!viewer)redirect("/staff/sign-in");return viewer;}
-export async function createDemoSession(role:Role){
- if(!demoEnabled())throw new Error("Demo sign-in unavailable");
- const id=role==="operations"?"demo-ops":role==="support"?"demo-support":"demo-admin";
- const token=randomBytes(32).toString("hex"), expiresAt=new Date(Date.now()+8*3600000);
- const db=await getDB(); await db.insert(sessions).values({hash:digest(token),staffId:id,expiresAt});
- (await cookies()).set(name,token,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production" && !!process.env.VERCEL,expires:expiresAt,path:"/"});
+export type Member = Viewer & { email: string; ownerKey: string | null };
+export type Account = Omit<Member, "role"> & {
+  role: Viewer["role"] | "pending" | "disabled";
+};
+export async function account(id: string) {
+  return database()
+    .prepare(
+      "SELECT id,org_id AS orgId,role,name,email,owner_key AS ownerKey FROM staff WHERE id=? AND org_id=?",
+    )
+    .bind(id, org)
+    .first<Account>();
 }
-export async function destroySession(){const jar=await cookies();const token=jar.get(name)?.value;if(token){const db=await getDB();await db.delete(sessions).where(eq(sessions.hash,digest(token)));}jar.delete(name);}
+export function ownerMatch(email: string) {
+  return (
+    !!env.PARCELIQ_OWNER_EMAIL &&
+    email.trim().toLowerCase() === env.PARCELIQ_OWNER_EMAIL.trim().toLowerCase()
+  );
+}
+export async function requireViewer(): Promise<Viewer> {
+  const user = await getChatGPTUser();
+  if (!user) redirect("/staff/sign-in");
+  const m = await account(user.userId);
+  if (!m || m.role === "pending" || m.role === "disabled")
+    redirect("/staff/sign-in");
+  return { id: m.id, name: m.name, orgId: m.orgId, role: m.role };
+}
+export async function allow(scope: string, source: string, max: number) {
+  const now = Date.now(),
+    bucket = Math.floor(now / 60000);
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(scope + ":" + bucket + ":" + source),
+  );
+  const hash = Array.from(new Uint8Array(bytes), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+  const db = database();
+  const row = await db
+    .prepare(
+      `INSERT INTO request_limits(id,count,expires) VALUES(?,1,?)
+ ON CONFLICT(id) DO UPDATE SET count=count+1 WHERE count<? RETURNING count`,
+    )
+    .bind(hash, (bucket + 1) * 60000, max)
+    .first();
+  if (row?.count === 1)
+    await db
+      .prepare(
+        "DELETE FROM request_limits WHERE id IN (SELECT id FROM request_limits WHERE expires < ? LIMIT 200)",
+      )
+      .bind(now)
+      .run();
+  return !!row;
+}

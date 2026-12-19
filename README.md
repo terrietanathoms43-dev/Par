@@ -1,6 +1,35 @@
 # ParcelIQ
-Independent capstone fallback in Par. Public tracking, staff registration, printable QR labels, scan history and delivery issue resolution.
-## Run locally
-Node 22+; `npm ci`, then `npm run dev`. Visit http://localhost:3021. Sample tracking: PQ-DEMO0001. Select a fictional staff role at /staff/sign-in. Local data persists in .parcel-data (git ignored). No real customer information.
-`npm run typecheck`, `npm test`, `npm run lint`, `npm run build`.
-For local production build testing: set PARCELIQ_DEMO=1 before starting. A remote PostgreSQL connection can be supplied through DATABASE_URL; do not use a real customer database. This demo does not yet have production identity, rate limiting, account management or hardened migrations. Keep demo hosting isolated. See docs/PLAN.md.
+
+ParcelIQ handles parcel registration, label printing, scan history, tracking by number and case resolution. This is the independent Par repository. The separate team repository has no dependency on this project.
+
+## Runtime
+
+One site and one courier organization. The Next.js App Router components run on Vinext in a Cloudflare Worker. Sites supplies identity and a D1 database. The app never generates staff profiles, shipments or facilities on startup. Operations staff enter a public facility label for each scan. Do not put personal addresses, names or internal notes in that field.
+
+The public lookup is a bearer link. Anyone with the full number can see the timestamps, milestones and public facilities. Only distribute tracking numbers to the intended recipients. Authenticated staff can inspect private details. Use the individual tracking link from the shipment page.
+
+### Access
+
+1. Set PARCELIQ_OWNER_EMAIL in the hosting environment as a secret for the single verified owner's email. Redeploy if this value changes. Do not add this value to source or the client.
+2. Open /staff/sign-in with that account and choose Activate workspace. The unique owner key binds the administrator to their stable site user ID. Changing the variable later does not transfer the role.
+3. Staff sign in with ChatGPT and request access. The administrator verifies their email in Team and grants Operations or Support. Disable an account in Team to block further access. Sign-in alone cannot grant staff permissions.
+4. Operations can register parcels, record scans and open issues. Support can open, assign, annotate, resolve and reopen issues. Administrators have both sets of permissions.
+
+Only run this Worker behind Sites' authenticated dispatch. A direct exposed Worker receiving untrusted identity headers is not a supported deployment. A GitHub push by itself does not deploy the site.
+
+## Build and verify
+
+Use Node 22.13 or newer, npm ci, npm run typecheck, npm run lint, npm test, npm run build and npm run test:worker. Backend tests use temporary Miniflare D1 databases. Account and parcel test records never enter the deployed database.
+
+Use npm run db:generate for a schema change. Review the generated migration and commit its Drizzle metadata. Build before applying each pending SQL file once to local D1 with the following command, substituting the generated path.
+
+    node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/<migration>.sql
+
+Run npm run dev for local UI work. Mock sign-in is disabled. Use the integration tests for signed-in flows and verify the actual identity flow on the hosted app. Site publishing applies the versioned SQL files to hosted D1. Never reset a live database to fix a deployment.
+
+## Release checks
+
+- Check public lookup, signed-out staff redirection, first owner activation and staff approval.
+- Register a genuine parcel, print its label, scan it on the devices staff use and compare the public history. Verify camera permission denial and manual entry.
+- Confirm the backup retention policy and perform a recovery drill with an isolated copy before relying on the service as the only record. Review failed operations and monitor hosting limits as usage grows.
+- Keep customer data out of logs and handle access or data retention changes with the owner.

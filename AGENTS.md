@@ -1,6 +1,6 @@
 # ParcelIQ builder handoff
 Read docs/BRIEF.md and docs/PLAN.md. Reference: https://github.com/terrietanathoms43-dev/Apex-Team-Skills (planning, architecture, UI, recursive walkthrough). Do not touch ParcelIQ's separate team repo.
-Use npm install, npm run dev, npm run typecheck, npm run test, npm run build. Keep UI neutral with one orange accent, responsive shell and accessible controls. Do not commit environment secrets or local DB data. All mutations validate session, scope by org, check role and transact. Preserve history. Local demo accounts are fictional; production auth and hosting are not approved yet. See README for setup.
+Use npm install, npm run dev, npm run typecheck, npm run test, npm run build. Keep UI neutral with one orange accent, responsive shell and accessible controls. Do not commit environment secrets or local DB data. All mutations validate session, scope by org, check role and transact. Preserve history. Build fully working application paths. Never introduce sample records, seeded accounts, mock sign-in or browser-only persistence for business records. Use isolated databases for tests. Run npm run test:worker after building. See README for setup.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

@@ -55,6 +55,13 @@ export function SignIn({ failed }: { failed: boolean }) {
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState<boolean | null>(null);
   const [check, setCheck] = useState(0);
+  const [retryAt, setRetryAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000));
   useEffect(() => {
     let active = true;
     googleAvailable()
@@ -70,7 +77,7 @@ export function SignIn({ failed }: { failed: boolean }) {
   }, [check]);
   async function start(e?: FormEvent<HTMLFormElement>) {
     e?.preventDefault();
-    if (!client || busy) return;
+    if (!client || busy || (e && remaining > 0)) return;
     const email = e
       ? String(new FormData(e.currentTarget).get("email")).trim()
       : "";
@@ -79,6 +86,8 @@ export function SignIn({ failed }: { failed: boolean }) {
     const redirectTo = location.origin + "/";
     try {
       if (e) {
+        setRetryAt(Date.now() + 60000);
+        setNow(Date.now());
         const { error } = await client.auth.signInWithOtp({
           email,
           options: { emailRedirectTo: redirectTo },
@@ -98,9 +107,12 @@ export function SignIn({ failed }: { failed: boolean }) {
         });
         if (error) throw error;
       }
-    } catch {
+    } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
       setMessage(
-        e
+        e && status === 429
+          ? "Email sending limit reached. Please wait before requesting another link. If the limit persists, try again later."
+          : e
           ? "We couldn’t send the sign-in link. Check your email address or try again later."
           : "Google sign-in is unavailable. Please try again later.",
       );
@@ -176,8 +188,8 @@ export function SignIn({ failed }: { failed: boolean }) {
               required
               placeholder="you@example.com"
             />
-            <button className="button primary" disabled={busy}>
-              <Mail size={18} /> Email me a sign-in link
+            <button className="button primary" disabled={busy || remaining > 0}>
+              <Mail size={18} /> {remaining > 0 ? `Try again in ${remaining}s` : "Email me a sign-in link"}
             </button>
           </form>
           {message && <p role="status">{message}</p>}

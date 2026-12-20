@@ -1,0 +1,15 @@
+services:
+  parceliq:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      - PARCELIQ_STAFF_URL
+      - PARCELIQ_STAFF_PUBLISHABLE_KEY
+      - PARCELIQ_OWNER_EMAIL
+      - PARCELIQ_STAFF_OWNER_ID
+    volumes:
+      - parcel-data:/app/.wrangler/state
+volumes:
+  parcel-data:

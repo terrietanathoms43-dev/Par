@@ -55,3 +55,22 @@ The public portal at https://par-dusky.vercel.app uses Supabase Auth with Google
 Apply the SQL in `supabase/migrations` to the customer project only. Supply `PARCELIQ_SUPABASE_URL` and `PARCELIQ_SUPABASE_PUBLISHABLE_KEY` to the Vercel production build. No secret key is used. Set the Auth site URL and allowed callback to `https://par-dusky.vercel.app/`. Enable Google in Supabase with the OAuth web client for this project and the Supabase provider callback URL. Configure email delivery and confirm the approved redirect before enabling email links for the general public.
 
 The saved list contains a user ID, tracking number and save time. RLS restricts access to the owner. Removing a number never changes a shipment. The dashboard requests live public progress for up to eight visible parcels per page every minute, on resume and on reconnection. Test with two separate customer accounts before launch. Confirm that a scan appears on the first account and that the other account cannot read or delete the bookmark.
+
+## Team workflow update
+
+See [the tracking and correction rules](docs/PLAN.md) for the transition table and public response fields. Enter only a public city or region for scan locations. Recipient and address fields are private and appear on the staff label.
+
+### Run locally with Docker
+
+Run `docker compose up --build` and open http://localhost:8787. The container builds the Worker, applies pending local D1 migrations and keeps records in the parcel-data volume. The local workspace starts empty and ignores Sites identity headers. Use localhost for the Secure staff session cookie. This local Wrangler process is for development only.
+
+For email login, provide PARCELIQ_STAFF_URL and PARCELIQ_STAFF_PUBLISHABLE_KEY in the Worker environment or local Compose environment. Use a staff Supabase Auth project with confirmed email accounts and password sign-in enabled. Provision staff in Auth. Do not supply a service key. On a fresh standalone installation set PARCELIQ_OWNER_EMAIL and PARCELIQ_STAFF_OWNER_ID to the verified administrator email and corresponding Supabase UUID before their first login. The original Sites owner remains the administrator of an existing workspace. New password identities request approval, even if an email matches an existing Sites account.
+
+Local staff sessions expire within one hour. Sign-out deletes the server session. Disable staff in Team to withdraw access immediately. Provider changes alone do not close existing ParcelIQ sessions.
+
+### Coordinated upgrade
+
+1. Back up D1 and test the migrations on a copy. The application preserves previous labels, original scans and case history.
+2. Apply the new SQL in supabase/migrations to the customer project after the original bookmark migration. Verify legacy and PIQ saves using two test accounts.
+3. Publish both Vercel customer builds and the standalone gateway together with the updated Worker. Pause registration during the change. Publish the Worker with the two new D1 migrations in journal order. Keep both lookup hostnames available.
+4. Before resuming registration, check legacy links, a new label, delivery retry, a void, a private case and resolution. Check a signed-out lookup and staff approval, logout and disabling a staff account. Use isolated test data outside production.

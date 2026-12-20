@@ -1,4 +1,5 @@
 "use server";
+import { env } from "cloudflare:workers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getChatGPTUser } from "@/app/chatgpt-auth";
@@ -14,7 +15,7 @@ export type { Result } from "@/lib/records";
 
 export async function requestAccess() {
   const identity = await getChatGPTUser();
-  if (!identity) redirect("/staff/sign-in");
+  if (!identity || env.PARCELIQ_STANDALONE === "1") redirect("/staff/sign-in");
   if (!(await allow("join", identity.userId, 5)))
     redirect("/staff/sign-in?slow=1");
   const db = database(),
@@ -74,7 +75,7 @@ export async function changeAccess(_: Result, f: FormData): Promise<Result> {
     : { ok: false, message: "No access change was made." };
 }
 async function write(
-  kind: "register" | "scan" | "open" | "update",
+  kind: "register" | "voidScan" | "scan" | "open" | "update",
   f: FormData,
 ): Promise<Result> {
   const v = await requireViewer();
@@ -107,4 +108,8 @@ export async function createIssue(_: Result, f: FormData) {
 }
 export async function updateIssue(_: Result, f: FormData) {
   return write("update", f);
+}
+
+export async function voidScan(_: Result, f: FormData) {
+  return write("voidScan", f);
 }

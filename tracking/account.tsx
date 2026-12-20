@@ -1,3 +1,4 @@
+import { formatDate } from "../lib/domain";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -353,6 +354,18 @@ export function Dashboard({
                   <p className="muted">
                     Last scan · {time.format(result.updatedAt)}
                   </p>
+                  {result.needsAttention && (
+                    <p className="notice">
+                      The courier is reviewing a delivery issue.
+                    </p>
+                  )}
+                  {result.eta &&
+                    !["Delivered", "Returned"].includes(result.status) && (
+                      <p>
+                        Estimated delivery ·{" "}
+                        {formatDate(result.eta + "T12:00:00-05:00")}
+                      </p>
+                    )}
                   <ShipmentProgress status={result.status} />
                   <details>
                     <summary>

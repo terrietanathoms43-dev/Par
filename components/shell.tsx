@@ -1,4 +1,5 @@
 "use client";
+import { logoutPassword } from "@/actions/staff";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import {
@@ -91,14 +92,22 @@ export function Shell({
               <strong>{viewer.name}</strong>
               <small>{viewer.role}</small>
             </div>
-            <a
-              href={signOut}
-              target="_top"
-              aria-label="Sign out"
-              className="icon-button"
-            >
-              <LogOut size={16} />
-            </a>
+            {viewer.id.startsWith("sb:") ? (
+              <form action={logoutPassword}>
+                <button className="icon-button" aria-label="Sign out">
+                  <LogOut size={16} />
+                </button>
+              </form>
+            ) : (
+              <a
+                href={signOut}
+                target="_top"
+                aria-label="Sign out"
+                className="icon-button"
+              >
+                <LogOut size={16} />
+              </a>
+            )}
           </div>
         </div>
       </aside>
@@ -131,9 +140,15 @@ export function Shell({
                 <strong>{viewer.name}</strong>
                 <small>{viewer.role}</small>
                 <Link href="/">Public tracking</Link>
-                <a href={signOut} target="_top" className="button secondary">
-                  <LogOut size={16} /> Sign out
-                </a>
+                {viewer.id.startsWith("sb:") ? (
+                  <form action={logoutPassword}>
+                    <button className="button secondary">Sign out</button>
+                  </form>
+                ) : (
+                  <a href={signOut} target="_top" className="button secondary">
+                    <LogOut size={16} /> Sign out
+                  </a>
+                )}
               </div>
             </details>
           </div>

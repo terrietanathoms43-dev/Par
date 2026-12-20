@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { redirect } from "next/navigation";
-import { getChatGPTUser } from "@/app/chatgpt-auth";
+import { staffIdentity } from "./staff-session";
 import { org, type Viewer } from "./records";
 export type { Viewer } from "./records";
 export function database() {
@@ -26,7 +26,7 @@ export function ownerMatch(email: string) {
   );
 }
 export async function requireViewer(): Promise<Viewer> {
-  const user = await getChatGPTUser();
+  const user = await staffIdentity();
   if (!user) redirect("/staff/sign-in");
   const m = await account(user.userId);
   if (!m || m.role === "pending" || m.role === "disabled")

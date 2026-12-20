@@ -1,22 +1,23 @@
+import { staffIdentity, staffConfig } from "@/lib/staff-session";
+import { passwordLogin, logoutPassword } from "@/actions/staff";
+import { env } from "cloudflare:workers";
 import Image from "next/image";
 import Link from "next/link";
 import { Brand, ThemeToggle } from "@/components/ui";
 import { requestAccess } from "@/actions/parcel";
 import { account, ownerMatch } from "@/lib/viewer";
-import {
-  chatGPTSignInPath,
-  chatGPTSignOutPath,
-  getChatGPTUser,
-} from "@/app/chatgpt-auth";
+import { chatGPTSignInPath, chatGPTSignOutPath } from "@/app/chatgpt-auth";
 import { Package, ShieldCheck } from "lucide-react";
 import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 export default async function SignIn({
   searchParams,
 }: {
-  searchParams: Promise<{ slow?: string }>;
+  searchParams: Promise<{ failed?: string; slow?: string }>;
 }) {
-  const user = await getChatGPTUser();
+  const user = await staffIdentity();
+  const params = await searchParams;
+  const standalone = env.PARCELIQ_STANDALONE === "1";
   const member = user ? await account(user.userId) : null;
   if (member && member.role !== "pending" && member.role !== "disabled")
     redirect("/staff");
@@ -61,13 +62,19 @@ export default async function SignIn({
                   </form>
                 </>
               )}
-              <a
-                className="inline-link"
-                href={chatGPTSignOutPath("/staff/sign-in")}
-                target="_top"
-              >
-                Sign out
-              </a>
+              {user.userId.startsWith("sb:") ? (
+                <form action={logoutPassword}>
+                  <button className="button secondary">Sign out</button>
+                </form>
+              ) : (
+                <a
+                  className="inline-link"
+                  href={chatGPTSignOutPath("/staff/sign-in")}
+                  target="_top"
+                >
+                  Sign out
+                </a>
+              )}
             </>
           ) : (
             <>
@@ -75,13 +82,53 @@ export default async function SignIn({
                 Sign in to manage shipments, record scans and resolve delivery
                 issues.
               </p>
-              <a
-                className="button primary"
-                href={chatGPTSignInPath("/staff/sign-in")}
-                target="_top"
-              >
-                Continue with ChatGPT
-              </a>
+              {params.failed && (
+                <p className="feedback error" role="alert">
+                  Sign-in failed. Check your staff email and password.
+                </p>
+              )}
+              {params.slow && (
+                <p role="alert">Too many attempts. Try again in a minute.</p>
+              )}
+              {staffConfig() ? (
+                <form action={passwordLogin} className="form">
+                  <label>
+                    Staff email
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      autoComplete="username"
+                      maxLength={254}
+                    />
+                  </label>
+                  <label>
+                    Password
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      maxLength={1024}
+                    />
+                  </label>
+                  <button className="button primary">Sign in with email</button>
+                  <small className="muted">
+                    First sign-in requests staff approval.
+                  </small>
+                </form>
+              ) : standalone ? (
+                <p>Staff sign-in needs Supabase configuration.</p>
+              ) : null}
+              {!standalone && (
+                <a
+                  className="button primary"
+                  href={chatGPTSignInPath("/staff/sign-in")}
+                  target="_top"
+                >
+                  Continue with ChatGPT
+                </a>
+              )}
             </>
           )}
           <Link href="/" className="inline-link">

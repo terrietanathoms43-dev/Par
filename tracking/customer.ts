@@ -1,5 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
-import { trackFormat, statuses } from "../lib/domain.ts";
+import {
+  validTracking,
+  statuses,
+  validDate,
+  legacyStatus,
+} from "../lib/domain.ts";
 import type { PublicResult } from "../components/tracking";
 
 export type Parcel = NonNullable<Exclude<PublicResult, string>>;
@@ -19,7 +24,7 @@ export const client =
 
 export function normalize(raw: string) {
   const code = raw.trim().toUpperCase();
-  return trackFormat.test(code) ? code : "";
+  return validTracking(code) ? code : "";
 }
 
 export async function lookupParcel(
@@ -45,7 +50,10 @@ export async function lookupParcel(
     if (
       !response.ok ||
       result?.tracking !== tracking ||
-      !statuses.some((status) => status === result.status) ||
+      (!statuses.some((status) => status === legacyStatus(result.status)) &&
+        result.status !== "Exception") ||
+      (result.eta != null &&
+        (typeof result.eta !== "string" || !validDate(result.eta))) ||
       !Number.isFinite(result.updatedAt) ||
       typeof result.facility !== "string" ||
       !Array.isArray(result.timeline) ||
@@ -58,7 +66,21 @@ export async function lookupParcel(
       )
     )
       return "error";
-    return result as Parcel;
+    // During rollout, older Workers may still send the legacy milestone names.
+    const timeline = result.timeline
+      .filter((e) => e.status !== "Exception")
+      .map((e) => ({ ...e, status: legacyStatus(e.status) }));
+    if (!timeline.length) return "error";
+    const latest = timeline[0];
+    return {
+      ...result,
+      timeline,
+      status: latest.status,
+      facility: latest.facility,
+      updatedAt: latest.createdAt,
+      needsAttention:
+        result.needsAttention === true || result.status === "Exception",
+    };
   } catch {
     return "error";
   }

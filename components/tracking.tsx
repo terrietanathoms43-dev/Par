@@ -22,12 +22,24 @@ import {
   CopyButton,
 } from "@/components/ui";
 import { formatDate } from "@/lib/domain";
+const messages: Record<string, string> = {
+  "Label created": "The sender has prepared your label. Collection is next.",
+  "Picked up": "The courier has collected your parcel.",
+  "In transit": "Your parcel is moving between facilities.",
+  "Out for delivery": "Your parcel is with the courier for delivery.",
+  "Delivery attempted":
+    "The courier tried to deliver your parcel. Check back for the next update.",
+  Returned: "Your parcel was sent back to the sender.",
+  Delivered: "Your parcel has been delivered.",
+};
 export type PublicResult =
   | {
       tracking: string;
       status: string;
       facility: string;
       updatedAt: number;
+      needsAttention?: boolean;
+      eta?: string | null;
       timeline: { status: string; facility: string; createdAt: number }[];
     }
   | null
@@ -149,13 +161,44 @@ export function TrackingPage({
                     </div>
                     <div>
                       <h2>{result.status}</h2>
+                      <p>{messages[result.status]}</p>
                       <p>
                         <MapPin size={15} /> {result.facility} <span>·</span>{" "}
                         {formatDate(result.updatedAt)}
                       </p>
                     </div>
                   </div>
+                  <div className="parcel-updates">
+                    {result.status === "Delivered" ? (
+                      <div className="feedback success">
+                        Delivered on{" "}
+                        {new Date(result.updatedAt).toLocaleString("en-JM", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone: "America/Jamaica",
+                        })}{" "}
+                        (Jamaica)
+                      </div>
+                    ) : result.status !== "Returned" && result.eta ? (
+                      <strong>
+                        Estimated delivery ·{" "}
+                        {formatDate(result.eta + "T12:00:00-05:00")}
+                      </strong>
+                    ) : null}
+                    {result.needsAttention && (
+                      <p className="notice" role="status">
+                        The courier is reviewing a delivery issue. Your latest
+                        scan is shown above.
+                      </p>
+                    )}
+                  </div>
                   <ShipmentProgress status={result.status} />
+                  <details className="parcel-fold">
+                    <summary>Parcel details</summary>
+                    <p>First scan · {result.timeline.at(-1)?.facility}</p>
+                    <p>Latest scan · {result.facility}</p>
+                    <p>All times shown in Jamaica time.</p>
+                  </details>
                 </section>
                 <div className="tracking-details">
                   <section className="panel timeline-panel">
@@ -177,8 +220,8 @@ export function TrackingPage({
                     <h2>Need help with your delivery?</h2>
                     <p>
                       Keep your tracking number handy when contacting the
-                      courier. Delivery staff can use it to investigate an
-                      exception.
+                      courier. Delivery staff can use it to investigate a
+                      delivery issue.
                     </p>
                     <CopyButton
                       value={result.tracking}
@@ -248,7 +291,7 @@ export function TrackingPage({
                 <span className="milestone-icon">
                   <Package size={21} />
                 </span>
-                <strong>Registered</strong>
+                <strong>Label created</strong>
                 <small>Parcel enters the system</small>
               </div>
               <div>

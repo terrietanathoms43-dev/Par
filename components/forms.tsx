@@ -5,12 +5,13 @@ import { Camera, ScanLine, Plus, ArrowRight } from "lucide-react";
 import {
   registerParcel,
   captureScan,
+  voidScan,
   createIssue,
   updateIssue,
   changeAccess,
   type Result,
 } from "@/actions/parcel";
-import { statuses, issueTypes } from "@/lib/domain";
+import { statuses, issueTypes, validTracking } from "@/lib/domain";
 const initial: Result = { ok: false, message: "" };
 function Feedback({ result }: { result: Result }) {
   return result.message ? (
@@ -36,7 +37,7 @@ function Facility() {
       required
       minLength={2}
       maxLength={100}
-      placeholder="Public facility name"
+      placeholder="City or region only"
       autoComplete="off"
     />
   );
@@ -61,22 +62,44 @@ export function RegisterForm({
         Parcel description
         <input
           name="description"
+          minLength={2}
           placeholder="Contents or parcel reference"
           required
           maxLength={100}
         />
       </label>
       <label>
-        Destination
+        Sender name
+        <input required name="sender" maxLength={100} />
+      </label>
+      <label>
+        Recipient name
+        <input required name="recipient" maxLength={100} />
+      </label>
+      <label>
+        Destination parish or region
+        <input required name="region" maxLength={100} />
+      </label>
+      <label>
+        Full delivery address
+        <textarea required minLength={3} name="address" maxLength={300} />
+      </label>
+      <label>
+        Estimated delivery (optional)
+        <input type="date" name="eta" />
+      </label>
+      <label>
+        Destination city or town
         <input
           name="destination"
+          minLength={2}
           placeholder="Town or destination"
           required
           maxLength={100}
         />
       </label>
       <label>
-        Initial facility (visible in tracking)
+        Origin city or region (public)
         <Facility />
       </label>
       <button disabled={pending} className="button primary">
@@ -159,7 +182,7 @@ export function ScanForm({
                 )?.data || "";
             }
             if (raw && !closed) {
-              if (/^PQ-[0-9A-F]{24}$/i.test(raw)) setCode(raw.toUpperCase());
+              if (validTracking(raw.toUpperCase())) setCode(raw.toUpperCase());
               else
                 setCameraError(
                   "This QR code is not a ParcelIQ tracking number.",
@@ -199,7 +222,7 @@ export function ScanForm({
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             name="tracking"
-            placeholder="PQ-…"
+            placeholder="PIQ…"
             required
           />
           <button
@@ -219,20 +242,25 @@ export function ScanForm({
       {cameraError && <p className="notice">{cameraError}</p>}
       <label>
         New milestone
-        <select name="status" defaultValue="Received" required>
+        <select name="status" defaultValue="Picked up" required>
           {statuses
-            .filter((x) => x !== "Registered")
+            .filter((x) => x !== "Label created")
             .map((x) => (
               <option key={x}>{x}</option>
             ))}
         </select>
       </label>
       <label>
-        Facility (visible in tracking)
+        Scan city or region (public)
         <Facility />
       </label>
       <label>
-        Notes (required for an exception)
+        Time of scan (Jamaica, optional)
+        <input type="datetime-local" name="occurredAt" step="1" />
+        <small className="muted">Leave blank to record the current time.</small>
+      </label>
+      <label>
+        Internal notes (optional)
         <textarea
           name="note"
           placeholder="Reason or relevant details"
@@ -269,7 +297,7 @@ export function IssueForm({
         Tracking number
         <input
           name="tracking"
-          placeholder="PQ-…"
+          placeholder="PIQ…"
           defaultValue={tracking}
           required
         />
@@ -302,15 +330,18 @@ export function IssueForm({
   );
 }
 export function CaseForm({
+  team,
   id,
   status,
   initialRequestId,
 }: {
   id: string;
   status: string;
+  team: { id: string; name: string }[];
   initialRequestId: string;
 }) {
   const [result, action, pending] = useActionState(updateIssue, initial);
+  const [mode, setMode] = useState("assign");
   const [key, setKey] = useState(initialRequestId);
   return (
     <form
@@ -324,18 +355,36 @@ export function CaseForm({
       <input type="hidden" name="id" value={id} />
       <label>
         Action
-        <select name="action" key={status}>
+        <select
+          name="action"
+          value={status === "Resolved" ? "reopen" : mode}
+          key={status}
+          onChange={(e) => setMode(e.target.value)}
+        >
           {status === "Resolved" ? (
             <option value="reopen">Reopen case</option>
           ) : (
             <>
-              <option value="assign">Assign to me</option>
+              <option value="assign">Assign and investigate</option>
               <option value="note">Add internal note</option>
               <option value="resolve">Resolve case</option>
             </>
           )}
         </select>
       </label>
+      {mode === "assign" && status !== "Resolved" && (
+        <label>
+          Assign to
+          <select name="assignee">
+            <option value="">Myself</option>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Note or resolution
         <textarea
@@ -382,5 +431,54 @@ export function AccessForm({ id, role }: { id: string; role: string }) {
       </button>
       <Feedback result={result} />
     </form>
+  );
+}
+
+export function VoidForm({
+  tracking,
+  options,
+}: {
+  tracking: string;
+  options: { id: string; label: string }[];
+}) {
+  const [result, action, pending] = useActionState(voidScan, initial);
+  return (
+    <details className="parcel-fold">
+      <summary>Correct a scan</summary>
+      <form
+        className="form"
+        action={(data) => {
+          data.set("requestId", crypto.randomUUID());
+          action(data);
+        }}
+      >
+        <input type="hidden" name="tracking" value={tracking} />
+        <label>
+          Scan to void
+          <select name="eventId" required defaultValue="">
+            <option disabled value="">
+              Choose a scan
+            </option>
+            {options.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Reason for correction
+          <textarea name="reason" required maxLength={500} />
+        </label>
+        <small>
+          Staff keep the original scan and reason. Customers see the corrected
+          timeline.
+        </small>
+        <button disabled={pending} className="button secondary">
+          Void selected scan
+        </button>
+        <Feedback result={result} />
+      </form>
+    </details>
   );
 }

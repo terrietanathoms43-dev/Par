@@ -86,7 +86,7 @@ export function SignIn({ failed }: { failed: boolean }) {
     const redirectTo = location.origin + "/";
     try {
       if (e) {
-        setRetryAt(Date.now() + 300000);
+        setRetryAt(Date.now() + 60000);
         setNow(Date.now());
         const { error } = await client.auth.signInWithOtp({
           email,

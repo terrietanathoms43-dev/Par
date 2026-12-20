@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
+import track from "../tracking/api/track.mjs";
 import { records, org } from "../lib/records.ts";
 const unique = crypto.randomUUID(),
   email = unique + "@example.invalid";
@@ -154,4 +155,52 @@ test("customer API sends only the public timeline for an exact tracking number",
   );
   assert.equal((await query("")).status, 400);
   assert.equal((await query("PQ-" + "A".repeat(24))).status, 404);
+});
+
+test("customer gateway retrieves an isolated shipment without forwarding staff identity", async (t) => {
+  const { tracking } = await db.prepare("SELECT tracking FROM shipments LIMIT 1").first();
+  const original = process.env.PARCELIQ_SITE_API_TOKEN;
+  t.after(() => {
+    if (original === undefined) delete process.env.PARCELIQ_SITE_API_TOKEN;
+    else process.env.PARCELIQ_SITE_API_TOKEN = original;
+  });
+  const token = crypto.randomUUID();
+  const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://parceliq.terrietanathoms43.chatgpt.site/api/tracking");
+    assert.equal(init.redirect, "error");
+    assert.deepEqual(init.headers, {
+      "Content-Type": "application/json",
+      "OAI-Sites-Authorization": "Bearer " + token,
+    });
+    // Dispatch only to this test's ephemeral Worker and D1 instance.
+    return mf.dispatchFetch("https://unit.test/api/tracking", {
+      method: init.method, headers: init.headers, body: init.body,
+    });
+  });
+  const lookup = async (code) => {
+    const response = {
+      headers: new Headers(),
+      setHeader(name, value) { this.headers.set(name, value); },
+      status(status) { this.code = status; return this; },
+      json(data) { this.data = data; },
+    };
+    await track({ method: "POST", headers, body: { tracking: code } }, response);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    return response;
+  };
+  delete process.env.PARCELIQ_SITE_API_TOKEN;
+  assert.equal((await lookup(tracking)).code, 503);
+  process.env.PARCELIQ_SITE_API_TOKEN = token;
+  assert.equal((await lookup("incomplete")).code, 400);
+  assert.equal(upstream.mock.callCount(), 0);
+  const found = await lookup(" " + tracking.toLowerCase() + " ");
+  assert.equal(found.code, 200);
+  assert.equal(found.data.result.tracking, tracking);
+  assert.equal(found.data.result.timeline[0].facility, "public-depot");
+  assert.doesNotMatch(JSON.stringify(found.data), /private-|example.invalid|test-owner/);
+  assert.equal((await lookup("PQ-" + "A".repeat(24))).code, 404);
+  upstream.mock.mockImplementationOnce(async () => new Response(null, { status: 429 }));
+  assert.equal((await lookup(tracking)).code, 429);
+  upstream.mock.mockImplementationOnce(async () => new Response("<html>Sign in</html>"));
+  assert.equal((await lookup(tracking)).code, 502);
 });

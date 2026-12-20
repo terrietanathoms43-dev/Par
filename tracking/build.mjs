@@ -1,8 +1,15 @@
 import { build } from "esbuild";
-import { mkdir, copyFile } from "node:fs/promises";
+import { mkdir, copyFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
-const out = "out/portal";
-await mkdir(out + "/api", { recursive: true });
+// Only the standalone portal owns the serverless function and its credential.
+const staticOnly = process.argv.includes("--static");
+const out = staticOnly ? "out/customer" : "out/portal";
+await rm(out, { recursive: true, force: true });
+await mkdir(out, { recursive: true });
+if (!staticOnly) {
+  await mkdir(out + "/api");
+  await copyFile("tracking/api/track.mjs", out + "/api/track.mjs");
+}
 for (const file of [
   "public/geist.woff2",
   "public/geist-mono.woff2",
@@ -11,7 +18,6 @@ for (const file of [
   "app/globals.css",
   "app/refinement.css",
   "tracking/index.html",
-  "tracking/api/track.mjs",
 ]) {
   await copyFile(file, out + "/" + file.replace(/^[^/]+\//, ""));
 }

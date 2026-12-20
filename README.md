@@ -39,3 +39,11 @@ Run npm run dev for local UI work. Mock sign-in is disabled. Use the integration
 The customer portal at https://parceliq-tracking.vercel.app uses the same React tracking screen and sends an exact number to its server-only /api/track endpoint. The Vercel function requests the fixed Sites POST /api/tracking route using the production-only sensitive variable PARCELIQ_SITE_API_TOKEN. That service credential is sent only to the configured ParcelIQ site and provides no staff identity. Never expose it to the browser, put it in Git or use it for any other origin.
 
 Build with node tracking/build.mjs. Deploy only out/portal to the parceliq-tracking Vercel project, separately from the Sites Worker. If either hostname changes, update staff links, customer links and the fixed API origin together. Confirm authorization and unknown-number responses after a deployment. The staff workspace is https://parceliq.terrietanathoms43.chatgpt.site/staff/sign-in.
+
+### Git-connected Vercel deployment
+
+The Vercel project `par` serves https://par-dusky.vercel.app from the root of this repository. Keep the framework preset on Other. The root `vercel.json` runs `node tracking/build.mjs --static` and publishes only `out/customer`. The regular `npm run build` still builds the Sites Worker.
+
+Only `/api/track` is rewritten to the existing customer API at https://parceliq-tracking.vercel.app/api/track. The `par` project needs no server credentials. Keep the standalone portal running for printed labels and the API. Changes to the standalone function still require a separate deployment of `out/portal`. Staff links go directly to the authenticated Sites workspace.
+
+After publishing, open the production URL signed out. Confirm an unknown, well-formed tracking number returns “Parcel not found”, an authorized test lookup in an isolated database returns the public timeline, and the staff link leads to sign-in.

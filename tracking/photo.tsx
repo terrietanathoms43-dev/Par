@@ -6,8 +6,8 @@ export default function Photo({
   fetchPriority,
 }: ComponentProps<"img">) {
   // The portal serves the same pre-compressed file from its static output.
-  // eslint-disable-next-line @next/next/no-img-element
   return (
+    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={src}
       alt={alt}

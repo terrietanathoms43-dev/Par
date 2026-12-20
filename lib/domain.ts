@@ -1,49 +1,62 @@
 // Parcel lifecycle and role rules, independent of database and UI.
 export const statuses = [
-  "Registered",
-  "Received",
+  "Label created",
+  "Picked up",
   "In transit",
-  "At facility",
   "Out for delivery",
+  "Delivery attempted",
   "Delivered",
-  "Exception",
   "Returned",
 ] as const;
 export type Status = (typeof statuses)[number];
 export type Role = "admin" | "operations" | "support";
 export const transitions: Record<Status, Status[]> = {
-  Registered: ["Received", "Exception"],
-  Received: ["In transit", "At facility", "Exception"],
-  "In transit": ["At facility", "Exception"],
-  "At facility": ["In transit", "Out for delivery", "Exception"],
-  "Out for delivery": ["Delivered", "Exception"],
+  "Label created": ["Picked up"],
+  "Picked up": ["In transit"],
+  "In transit": ["In transit", "Out for delivery", "Returned"],
+  "Out for delivery": ["Delivered", "Delivery attempted"],
+  "Delivery attempted": ["Out for delivery", "Returned"],
   Delivered: [],
-  Exception: ["In transit", "At facility", "Out for delivery", "Returned"],
   Returned: [],
 };
+export const legacyStatus = (s: string) =>
+  s === "Registered"
+    ? "Label created"
+    : s === "Received"
+      ? "Picked up"
+      : s === "At facility"
+        ? "In transit"
+        : s;
 export const issueTypes = [
   "Failed delivery",
-  "Delay",
-  "Damaged parcel",
-  "Missing parcel",
-  "Incorrect address",
+  "Delayed",
+  "Damaged",
+  "Lost",
+  "Address problem",
   "Other",
 ] as const;
+export function validDate(s: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+    Number.isFinite(Date.parse(s)) &&
+    new Date(s).toISOString().slice(0, 10) === s
+  );
+}
 export const canScan = (role: Role) =>
   role === "admin" || role === "operations";
 export const canResolve = (role: Role) =>
   role === "admin" || role === "support";
 export const canTransition = (from: Status, to: Status) =>
   transitions[from].includes(to);
-export const trackFormat = /^PQ-[0-9A-F]{24}$/;
+export { validTracking } from "./number.mjs";
 export const tone = (status: string) =>
   ["Delivered", "Resolved"].includes(status)
     ? "green"
-    : ["Exception", "Open"].includes(status)
+    : ["Delivery attempted", "Open"].includes(status)
       ? "red"
-      : ["Out for delivery", "In progress"].includes(status)
+      : ["Out for delivery", "Investigating"].includes(status)
         ? "amber"
-        : ["In transit", "At facility", "Received"].includes(status)
+        : ["In transit", "Picked up"].includes(status)
           ? "blue"
           : "gray";
 export function formatDate(value: Date | string | number) {

@@ -31,6 +31,12 @@ export const shipments = sqliteTable(
     orgId: org(),
     tracking: text("tracking").notNull().unique(),
     description: text("description").notNull(),
+    sender: text("sender"),
+    recipient: text("recipient"),
+    origin: text("origin"),
+    region: text("region"),
+    address: text("address"),
+    eta: text("eta"),
     destination: text("destination").notNull(),
     facility: text("facility").notNull(),
     status: text("status").notNull(),
@@ -56,6 +62,7 @@ export const events = sqliteTable(
     status: text("status").notNull(),
     facility: text("facility").notNull(),
     note: text("note").notNull(),
+    occurredAt: integer("occurred_at"),
     actorId: text("actor_id")
       .notNull()
       .references(() => staff.id),
@@ -79,6 +86,9 @@ export const issues = sqliteTable(
     type: text("type").notNull(),
     priority: text("priority").notNull(),
     description: text("description").notNull(),
+    assignee: text("assignee").references(() => staff.id),
+    resolvedAt: integer("resolved_at"),
+    source: text("source").notNull().default("manual"),
     owner: text("owner"),
     resolution: text("resolution"),
     status: text("status").notNull(),
@@ -133,4 +143,35 @@ export const limits = sqliteTable(
     expires: integer("expires").notNull(),
   },
   (t) => [index("expired").on(t.expires)],
+);
+
+export const voids = sqliteTable(
+  "scan_voids",
+  {
+    id: id(),
+    orgId: org(),
+    eventId: text("event_id")
+      .notNull()
+      .unique()
+      .references(() => events.id),
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => staff.id),
+    reason: text("reason").notNull(),
+    createdAt: created(),
+    requestId: text("request_id").notNull(),
+  },
+  (t) => [uniqueIndex("void_once").on(t.orgId, t.requestId)],
+);
+
+export const staffSessions = sqliteTable(
+  "staff_sessions",
+  {
+    id: id(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staff.id),
+    expires: integer("expires").notNull(),
+  },
+  (t) => [index("session_expiry").on(t.expires)],
 );

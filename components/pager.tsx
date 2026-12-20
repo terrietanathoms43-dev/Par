@@ -13,7 +13,16 @@ export function Pager({
   if (pages <= 1 && page === 1) return null;
   function url(number: number) {
     const query = new URLSearchParams();
-    for (const key of ["q", "status", "facility", "case"]) {
+    for (const key of [
+      "q",
+      "status",
+      "facility",
+      "case",
+      "date",
+      "category",
+      "priority",
+      "assignee",
+    ]) {
       const value = params[key];
       if (typeof value === "string" && value) query.set(key, value);
     }

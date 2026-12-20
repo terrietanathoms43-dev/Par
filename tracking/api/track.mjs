@@ -1,3 +1,4 @@
+import { validTracking } from "../../lib/number.mjs";
 // Fixed, read-only customer endpoint. Never forward browser cookies or arbitrary headers.
 const endpoint = "https://parceliq.terrietanathoms43.chatgpt.site/api/tracking";
 export default async function handler(req, res) {
@@ -9,8 +10,7 @@ export default async function handler(req, res) {
     typeof req.body?.tracking === "string"
       ? req.body.tracking.trim().toUpperCase()
       : "";
-  if (!/^PQ-[A-F0-9]{24}$/.test(tracking))
-    return res.status(400).json({ result: null });
+  if (!validTracking(tracking)) return res.status(400).json({ result: null });
   const key = process.env.PARCELIQ_SITE_API_TOKEN;
   if (!key) return res.status(503).json({ error: "Tracking unavailable" });
   try {
@@ -40,17 +40,20 @@ export default async function handler(req, res) {
       facility,
       createdAt,
     }));
-    return res
-      .status(200)
-      .json({
-        result: {
-          tracking,
-          status: p.status,
-          facility: p.facility,
-          updatedAt: p.updatedAt,
-          timeline,
-        },
-      });
+    return res.status(200).json({
+      result: {
+        tracking,
+        status: p.status,
+        facility: p.facility,
+        updatedAt: p.updatedAt,
+        needsAttention: p.needsAttention === true,
+        eta:
+          typeof p.eta === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.eta)
+            ? p.eta
+            : null,
+        timeline,
+      },
+    });
   } catch {
     return res.status(502).json({ error: "Tracking unavailable" });
   }

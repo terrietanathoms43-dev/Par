@@ -1891,3 +1891,18 @@ a .lucide-arrow-left {
   .public-header .customer-nav {font-size:.875rem; min-height:39px}
   .customer .public-header .customer-link{font-size:.87rem}
 }
+
+.parcel-fold { margin: 1rem 0; padding: 1rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.parcel-fold summary { cursor: pointer; font-weight: 600; }
+.parcel-fold .form { padding: 1rem 0 0; }
+.parcel-fold p, .parcel-updates { margin-block: .7rem; }
+.parcel-updates:empty { display:none; }
+.parcel-updates .notice { padding-block: .6rem; }
+.ticket-current > div > p { flex-wrap: wrap; }
+.filter-row.parcel-filters { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; margin-bottom:1rem; }
+.parcel-filters > :is(select,input,.search-control) { flex:1 1 9rem; min-width:0; max-width:100%; }
+.parcel-fold :is(select,input), .case-card, .form label { min-width:0; max-width:100%; }
+.timeline small { display:block; overflow-wrap:anywhere; }
+.tracking-ticket > .parcel-updates, .tracking-ticket > .parcel-fold { margin-inline: clamp(16px,4vw,26px); }
+.tracking-ticket > .parcel-fold { margin-top:0; }
+.parcel-updates .notice { overflow-wrap:anywhere; }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { TrackingPage, type PublicResult } from "../components/tracking";
 import { AccountShell, Dashboard, SignIn } from "./account";
@@ -74,12 +74,14 @@ function Detail({
       window.removeEventListener("online", load);
     };
   }, [code]);
+  const savedOnce = useRef(false);
   const ready = canSave(code, result);
   useEffect(() => {
-    if (!user || !ready || !auto) return;
+    if (!user || !ready || !auto || savedOnce.current) return;
     let active = true;
     saveParcel(user.id, code, result)
       .then((ok) => {
+        if (ok) savedOnce.current = true;
         if (active) setState(ok ? "saved" : "error");
       })
       .catch(() => {
@@ -106,7 +108,9 @@ function Detail({
     }
     setState("saving");
     try {
-      setState((await saveParcel(user.id, code, result)) ? "saved" : "error");
+      const ok = await saveParcel(user.id, code, result);
+      if (ok) savedOnce.current = true;
+      setState(ok ? "saved" : "error");
     } catch {
       setState("error");
     }
@@ -119,41 +123,43 @@ function Detail({
       {user ? "My parcels" : "Sign in"}
     </Link>
   );
-  const accountHint =
-    client &&
-    (code ? (
-      <div className="save-strip">
-        {state === "saved" ? (
-          <Link href="/" className="customer-link" role="status">
-            Saved to My parcels
-          </Link>
-        ) : (
-          <button
-            type="button"
-            onClick={save}
-            disabled={
-              state === "saving" || (auto && !!user && state === "idle")
-            }
-            className="customer-link"
-          >
-            {state === "error"
-              ? "Couldn’t save. Try again"
-              : !user
-                ? "Sign in to save this parcel"
-                : state === "saving" || auto
-                  ? "Saving parcel…"
-                  : "Save to My parcels"}
-          </button>
-        )}
-        {stale && (
-          <span role="status">Last known progress. Refresh pending.</span>
-        )}
-      </div>
-    ) : (
-      <Link className="customer-link" href={user ? "/" : "/?signin"}>
-        {user ? "View my saved parcels" : "Sign in to track multiple parcels"}
-      </Link>
-    ));
+  const accountHint = !client ? (
+    stale ? (
+      <p className="notice" role="status">
+        Last known progress. Refresh pending.
+      </p>
+    ) : null
+  ) : code ? (
+    <div className="save-strip">
+      {state === "saved" ? (
+        <Link href="/" className="customer-link" role="status">
+          Saved to My parcels
+        </Link>
+      ) : (
+        <button
+          type="button"
+          onClick={save}
+          disabled={state === "saving" || (auto && !!user && state === "idle")}
+          className="customer-link"
+        >
+          {state === "error"
+            ? "Couldn’t save. Try again"
+            : !user
+              ? "Sign in to save this parcel"
+              : state === "saving" || auto
+                ? "Saving parcel…"
+                : "Save to My parcels"}
+        </button>
+      )}
+      {stale && (
+        <span role="status">Last known progress. Refresh pending.</span>
+      )}
+    </div>
+  ) : (
+    <Link className="customer-link" href={user ? "/" : "/?signin"}>
+      {user ? "View my saved parcels" : "Sign in to track multiple parcels"}
+    </Link>
+  );
   return (
     <TrackingPage
       lookup={code}

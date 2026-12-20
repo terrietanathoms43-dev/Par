@@ -1,17 +1,62 @@
 "use client";
-import { useActionState, useEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  type FormEvent,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { Camera, ScanLine, Plus, ArrowRight } from "lucide-react";
 import {
   registerParcel,
   captureScan,
+  voidScan,
   createIssue,
   updateIssue,
   changeAccess,
   type Result,
 } from "@/actions/parcel";
-import { statuses, issueTypes } from "@/lib/domain";
+import { statuses, issueTypes, validTracking } from "@/lib/domain";
 const initial: Result = { ok: false, message: "" };
+
+// React resets uncontrolled fields whenever a form action resolves, including
+// validation errors. Submit explicitly and clear only a confirmed write.
+function useStaffForm(
+  write: (previous: Result, data: FormData) => Promise<Result>,
+  initialKey?: string,
+) {
+  const key = useRef(initialKey);
+  const form = useRef<HTMLFormElement | null>(null);
+  const locked = useRef(false);
+  const [result, dispatch, pending] = useActionState(
+    async (previous: Result, data: FormData) => {
+      try {
+        const result = await write(previous, data);
+        if (result.ok) {
+          form.current?.reset();
+          key.current = undefined;
+        }
+        return result;
+      } finally {
+        locked.current = false;
+      }
+    },
+    initial,
+  );
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked.current) return;
+    const data = new FormData(event.currentTarget);
+    key.current ??= crypto.randomUUID();
+    data.set("requestId", key.current);
+    form.current = event.currentTarget;
+    locked.current = true;
+    startTransition(() => dispatch(data));
+  }
+  return { result, onSubmit, pending };
+}
 function Feedback({ result }: { result: Result }) {
   return result.message ? (
     <div
@@ -36,7 +81,7 @@ function Facility() {
       required
       minLength={2}
       maxLength={100}
-      placeholder="Public facility name"
+      placeholder="City or region only"
       autoComplete="off"
     />
   );
@@ -46,37 +91,54 @@ export function RegisterForm({
 }: {
   initialRequestId: string;
 }) {
-  const [result, action, pending] = useActionState(registerParcel, initial);
-  const [key, setKey] = useState(initialRequestId);
+  const { result, onSubmit, pending } = useStaffForm(
+    registerParcel,
+    initialRequestId,
+  );
   return (
-    <form
-      action={(f) => {
-        f.set("requestId", key);
-        action(f);
-        setKey(crypto.randomUUID());
-      }}
-      className="form"
-    >
+    <form method="post" onSubmit={onSubmit} className="form">
       <label>
         Parcel description
         <input
           name="description"
+          minLength={2}
           placeholder="Contents or parcel reference"
           required
           maxLength={100}
         />
       </label>
       <label>
-        Destination
+        Sender name
+        <input required name="sender" maxLength={100} />
+      </label>
+      <label>
+        Recipient name
+        <input required name="recipient" maxLength={100} />
+      </label>
+      <label>
+        Destination parish or region
+        <input required name="region" maxLength={100} />
+      </label>
+      <label>
+        Full delivery address
+        <textarea required minLength={3} name="address" maxLength={300} />
+      </label>
+      <label>
+        Estimated delivery (optional)
+        <input type="date" name="eta" />
+      </label>
+      <label>
+        Destination city or town
         <input
           name="destination"
+          minLength={2}
           placeholder="Town or destination"
           required
           maxLength={100}
         />
       </label>
       <label>
-        Initial facility (visible in tracking)
+        Origin city or region (public)
         <Facility />
       </label>
       <button disabled={pending} className="button primary">
@@ -91,15 +153,19 @@ type BarcodeDetectorInstance = {
   detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
 };
 export function ScanForm({
+  lockedTracking = false,
   tracking = "",
   initialRequestId,
 }: {
   tracking?: string;
+  lockedTracking?: boolean;
   initialRequestId: string;
 }) {
-  const [result, action, pending] = useActionState(captureScan, initial);
+  const { result, onSubmit, pending } = useStaffForm(
+    captureScan,
+    initialRequestId,
+  );
   const [code, setCode] = useState(tracking);
-  const [requestId, setRequestId] = useState(initialRequestId);
   const [cameraError, setCameraError] = useState("");
   const [camera, setCamera] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
@@ -159,7 +225,7 @@ export function ScanForm({
                 )?.data || "";
             }
             if (raw && !closed) {
-              if (/^PQ-[0-9A-F]{24}$/i.test(raw)) setCode(raw.toUpperCase());
+              if (validTracking(raw.toUpperCase())) setCode(raw.toUpperCase());
               else
                 setCameraError(
                   "This QR code is not a ParcelIQ tracking number.",
@@ -184,14 +250,7 @@ export function ScanForm({
     };
   }, [camera]);
   return (
-    <form
-      action={(form) => {
-        form.set("requestId", requestId);
-        action(form);
-        setRequestId(crypto.randomUUID());
-      }}
-      className="form"
-    >
+    <form method="post" onSubmit={onSubmit} className="form">
       <label>
         Tracking number
         <div className="input-group">
@@ -199,40 +258,48 @@ export function ScanForm({
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
             name="tracking"
-            placeholder="PQ-…"
+            readOnly={!!lockedTracking}
+            placeholder="PIQ…"
             required
           />
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => {
-              setCameraError("");
-              setCamera(!camera);
-            }}
-          >
-            <Camera size={17} />
-            {camera ? "Close" : "Camera"}
-          </button>
+          {!lockedTracking && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setCameraError("");
+                setCamera(!camera);
+              }}
+            >
+              <Camera size={17} />
+              {camera ? "Close" : "Camera"}
+            </button>
+          )}
         </div>
       </label>
       {camera && <video ref={video} className="scan-video" playsInline muted />}
       {cameraError && <p className="notice">{cameraError}</p>}
       <label>
         New milestone
-        <select name="status" defaultValue="Received" required>
+        <select name="status" defaultValue="Picked up" required>
           {statuses
-            .filter((x) => x !== "Registered")
+            .filter((x) => x !== "Label created")
             .map((x) => (
               <option key={x}>{x}</option>
             ))}
         </select>
       </label>
       <label>
-        Facility (visible in tracking)
+        Scan city or region (public)
         <Facility />
       </label>
       <label>
-        Notes (required for an exception)
+        Time of scan (Jamaica, optional)
+        <input type="datetime-local" name="occurredAt" step="1" />
+        <small className="muted">Leave blank to record the current time.</small>
+      </label>
+      <label>
+        Internal notes (optional)
         <textarea
           name="note"
           placeholder="Reason or relevant details"
@@ -254,22 +321,17 @@ export function IssueForm({
   tracking: string;
   initialRequestId: string;
 }) {
-  const [result, action, pending] = useActionState(createIssue, initial);
-  const [key, setKey] = useState(initialRequestId);
+  const { result, onSubmit, pending } = useStaffForm(
+    createIssue,
+    initialRequestId,
+  );
   return (
-    <form
-      className="form"
-      action={(f) => {
-        f.set("requestId", key);
-        action(f);
-        setKey(crypto.randomUUID());
-      }}
-    >
+    <form className="form" method="post" onSubmit={onSubmit}>
       <label>
         Tracking number
         <input
           name="tracking"
-          placeholder="PQ-…"
+          placeholder="PIQ…"
           defaultValue={tracking}
           required
         />
@@ -302,40 +364,56 @@ export function IssueForm({
   );
 }
 export function CaseForm({
+  team,
   id,
   status,
   initialRequestId,
 }: {
   id: string;
   status: string;
+  team: { id: string; name: string }[];
   initialRequestId: string;
 }) {
-  const [result, action, pending] = useActionState(updateIssue, initial);
-  const [key, setKey] = useState(initialRequestId);
+  const { result, onSubmit, pending } = useStaffForm(
+    updateIssue,
+    initialRequestId,
+  );
+  const [mode, setMode] = useState("assign");
   return (
-    <form
-      className="form case-form"
-      action={(f) => {
-        f.set("requestId", key);
-        action(f);
-        setKey(crypto.randomUUID());
-      }}
-    >
+    <form className="form case-form" method="post" onSubmit={onSubmit}>
       <input type="hidden" name="id" value={id} />
       <label>
         Action
-        <select name="action" key={status}>
+        <select
+          name="action"
+          value={status === "Resolved" ? "reopen" : mode}
+          key={status}
+          onChange={(e) => setMode(e.target.value)}
+        >
           {status === "Resolved" ? (
             <option value="reopen">Reopen case</option>
           ) : (
             <>
-              <option value="assign">Assign to me</option>
+              <option value="assign">Assign and investigate</option>
               <option value="note">Add internal note</option>
               <option value="resolve">Resolve case</option>
             </>
           )}
         </select>
       </label>
+      {mode === "assign" && status !== "Resolved" && (
+        <label>
+          Assign to
+          <select name="assignee">
+            <option value="">Myself</option>
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label>
         Note or resolution
         <textarea
@@ -382,5 +460,48 @@ export function AccessForm({ id, role }: { id: string; role: string }) {
       </button>
       <Feedback result={result} />
     </form>
+  );
+}
+
+export function VoidForm({
+  tracking,
+  options,
+}: {
+  tracking: string;
+  options: { id: string; label: string }[];
+}) {
+  const { result, onSubmit, pending } = useStaffForm(voidScan);
+  return (
+    <details className="parcel-fold">
+      <summary>Correct a scan</summary>
+      <form className="form" method="post" onSubmit={onSubmit}>
+        <input type="hidden" name="tracking" value={tracking} />
+        <label>
+          Scan to void
+          <select name="eventId" required defaultValue="">
+            <option disabled value="">
+              Choose a scan
+            </option>
+            {options.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Reason for correction
+          <textarea name="reason" required maxLength={500} />
+        </label>
+        <small>
+          Staff keep the original scan and reason. Customers see the corrected
+          timeline.
+        </small>
+        <button disabled={pending} className="button secondary">
+          Void selected scan
+        </button>
+        <Feedback result={result} />
+      </form>
+    </details>
   );
 }

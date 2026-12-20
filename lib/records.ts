@@ -1,9 +1,11 @@
+import { trackingNumber } from "./number.mjs";
+import { validDate, legacyStatus } from "./domain.ts";
 import {
   canScan,
   canResolve,
   canTransition,
   transitions,
-  trackFormat,
+  validTracking,
   issueTypes,
   statuses,
   type Role,
@@ -39,57 +41,79 @@ const authorized = (v: Viewer) =>
   v && ["admin", "operations", "support"].includes(v.role);
 const stale = () =>
   fail("The record or your access changed. Refresh and try again.");
-const trackingNumber = () =>
-  "PQ-" +
-  Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) =>
-    x.toString(16).padStart(2, "0"),
-  )
-    .join("")
-    .toUpperCase();
-
+const locationOK = (s: string) =>
+  valid(s, 2, 100) && /^[\p{L}\p{M} .’',()-]+$/u.test(s);
 export function records(db: D1Database) {
   const q = (sql: string, ...values: (string | number | null)[]) =>
     db.prepare(sql).bind(...values);
   async function lookup(code: string) {
     const tracking = code.trim().toUpperCase();
-    if (!trackFormat.test(tracking)) return null;
+    if (!validTracking(tracking)) return null;
     const rows = await q(
-      `SELECT e.status,e.facility,e.created_at AS createdAt FROM shipments s
-   JOIN scan_events e ON e.shipment_id=s.id AND s.org_id=e.org_id
-   WHERE s.tracking=? AND s.org_id=? ORDER BY e.version DESC`,
+      `SELECT e.status,e.facility,coalesce(e.occurred_at,e.created_at) AS createdAt, s.eta,
+        EXISTS(SELECT 1 FROM issues i WHERE i.org_id=s.org_id AND i.shipment_id=s.id AND i.status!='Resolved') AS attention
+        FROM shipments s JOIN scan_events e ON e.shipment_id=s.id AND s.org_id=e.org_id
+        LEFT JOIN scan_voids v ON v.event_id=e.id
+        WHERE s.tracking=? AND s.org_id=? AND v.id IS NULL AND e.status!='Exception'
+        ORDER BY coalesce(e.occurred_at,e.created_at) DESC,e.version DESC`,
       tracking,
       org,
-    ).all<{ status: string; facility: string; createdAt: number }>();
-    const latest = rows.results[0];
+    ).all<{
+      status: string;
+      facility: string;
+      createdAt: number;
+      eta: string | null;
+      attention: number;
+    }>();
+    const timeline = rows.results.map(({ status, facility, createdAt }) => ({
+      status: legacyStatus(status),
+      facility,
+      createdAt,
+    }));
+    const latest = timeline[0];
     if (!latest) return null;
     return {
       tracking,
       status: latest.status,
       facility: latest.facility,
       updatedAt: latest.createdAt,
-      timeline: rows.results,
+      timeline,
+      eta: rows.results[0].eta,
+      needsAttention: !!rows.results[0].attention,
     };
   }
   async function register(v: Viewer, f: FormData): Promise<Result> {
     if (!canScan(v.role)) return fail("Operations access required.");
     const description = field(f, "description"),
       destination = field(f, "destination"),
-      facility = field(f, "facility"),
+      facility = field(f, "facility").replace(/\s+/g, " "),
+      sender = field(f, "sender"),
+      recipient = field(f, "recipient"),
+      region = field(f, "region"),
+      address = field(f, "address"),
+      eta = field(f, "eta"),
       key = request(f);
     if (
       !valid(description, 2) ||
       !valid(destination, 2) ||
-      !valid(facility, 2) ||
+      !locationOK(facility) ||
+      !valid(sender) ||
+      !valid(recipient) ||
+      !valid(region) ||
+      !valid(address, 3, 300) ||
+      (eta && !validDate(eta)) ||
       !validKey(key)
     )
-      return fail("Complete the description, destination and facility.");
+      return fail(
+        "Check the sender, recipient, address, public origin, description and delivery date.",
+      );
     const id = uid(),
       tracking = trackingNumber(),
       now = Date.now();
     await db.batch([
       q(
-        `INSERT INTO shipments (id,org_id,tracking,description,destination,facility,status,created_at,updated_at,request_id)
-      SELECT ?,?,?,?,?,?,'Registered',?,?,? WHERE ${guard} ON CONFLICT(org_id,request_id) DO NOTHING`,
+        `INSERT INTO shipments (id,org_id,tracking,description,destination,facility,status,created_at,updated_at,request_id,sender,recipient,origin,region,address,eta)
+      SELECT ?,?,?,?,?,?,'Label created',?,?,?,?,?,?,?,?,? WHERE ${guard} ON CONFLICT(org_id,request_id) DO NOTHING`,
         id,
         v.orgId,
         tracking,
@@ -99,11 +123,17 @@ export function records(db: D1Database) {
         now,
         now,
         key,
+        sender,
+        recipient,
+        facility,
+        region,
+        address,
+        eta || null,
         ...actor(v),
       ),
       q(
-        `INSERT INTO scan_events (id,org_id,shipment_id,status,facility,note,actor_id,request_id,created_at,version)
-    SELECT ?,org_id,id,status,facility,'',?,request_id,created_at,0 FROM shipments WHERE id=? AND org_id=?`,
+        `INSERT INTO scan_events (id,org_id,shipment_id,status,facility,note,actor_id,request_id,created_at,version,occurred_at)
+    SELECT ?,org_id,id,status,facility,'',?,request_id,created_at,0,created_at FROM shipments WHERE id=? AND org_id=?`,
         uid(),
         v.id,
         id,
@@ -120,105 +150,208 @@ export function records(db: D1Database) {
     ).first<{ id: string; tracking: string }>();
     return stored ? success("Parcel registered.", stored) : stale();
   }
+  type EventRow = {
+    id: string;
+    status: Status;
+    facility: string;
+    at: number;
+    version: number;
+  };
+  async function history(v: Viewer, tracking: string) {
+    const parcel = await q(
+      "SELECT id,version FROM shipments WHERE tracking=? AND org_id=?",
+      tracking,
+      v.orgId,
+    ).first<{ id: string; version: number }>();
+    if (!parcel) return null;
+    const rows = await q(
+      `SELECT e.id,e.status,e.facility,e.version,coalesce(e.occurred_at,e.created_at) AS at
+      FROM scan_events e LEFT JOIN scan_voids x ON x.event_id=e.id
+      WHERE e.org_id=? AND e.shipment_id=? AND x.id IS NULL AND e.status!='Exception'
+      ORDER BY coalesce(e.occurred_at,e.created_at), e.version`,
+      v.orgId,
+      parcel.id,
+    ).all<EventRow>();
+    const events = rows.results.map((e) => ({
+      ...e,
+      status: legacyStatus(e.status) as Status,
+    }));
+    return { ...parcel, events };
+  }
+  // A version check on the insert protects both the timeline and cached projection.
+  function project(
+    v: Viewer,
+    id: string,
+    latest: EventRow,
+    table: "scan_voids" | "scan_events",
+    writeId: string,
+  ) {
+    return q(
+      `UPDATE shipments SET version=version+1,status=?,facility=?,updated_at=?
+      WHERE id=? AND org_id=? AND EXISTS(SELECT 1 FROM ${table} WHERE id=?)`,
+      latest.status,
+      latest.facility,
+      latest.at,
+      id,
+      v.orgId,
+      writeId,
+    );
+  }
   async function scan(v: Viewer, f: FormData): Promise<Result> {
     if (!canScan(v.role)) return fail("Operations access required.");
     const tracking = field(f, "tracking").toUpperCase(),
       status = field(f, "status") as Status,
-      facility = field(f, "facility"),
+      facility = field(f, "facility").replace(/\s+/g, " "),
       note = field(f, "note"),
-      key = request(f);
+      key = request(f),
+      occurred = field(f, "occurredAt"),
+      now = Date.now();
     if (
-      !trackFormat.test(tracking) ||
+      !validTracking(tracking) ||
       !statuses.includes(status) ||
-      !valid(facility, 2) ||
+      !locationOK(facility) ||
       note.length > 500 ||
       !validKey(key)
     )
-      return fail("Check the tracking number, milestone and facility.");
-    if (status === "Exception" && !note)
-      return fail("Enter a reason for this exception.");
-    const p = await q(
-      "SELECT id,version,status FROM shipments WHERE tracking=? AND org_id=?",
-      tracking,
-      v.orgId,
-    ).first<{ id: string; version: number; status: Status }>();
+      return fail(
+        "Check the tracking number, milestone and public city or region.",
+      );
+    // datetime-local fields use Jamaica time, UTC-05:00 all year.
+    const at = occurred ? Date.parse(occurred + "-05:00") : now;
+    if (
+      occurred &&
+      (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(
+        occurred,
+      ) ||
+        !validDate(occurred.slice(0, 10)) ||
+        !Number.isFinite(at) ||
+        at > now)
+    )
+      return fail(
+        "Choose a valid scan time in Jamaica, up to the current time.",
+      );
+    const p = await history(v, tracking);
     if (!p) return fail("Parcel not found.");
     const duplicate = () =>
       q(
-        "SELECT id FROM scan_events WHERE request_id=? AND org_id=? AND actor_id=? AND shipment_id=?",
+        "SELECT id FROM scan_events WHERE request_id=? AND org_id=? AND actor_id=? AND shipment_id=? AND " +
+          guard,
         key,
         v.orgId,
         v.id,
         p.id,
+        ...actor(v),
       ).first();
     if (await duplicate())
       return success("Scan already recorded.", { id: p.id });
-    if (!canTransition(p.status, status))
+    if (
+      p.events.some(
+        (e) =>
+          e.status === status &&
+          e.facility.toLowerCase() === facility.toLowerCase() &&
+          Math.abs(e.at - at) < 300000,
+      )
+    )
       return fail(
-        transitions[p.status].length
-          ? "Current milestone is " +
-              p.status +
-              ". Choose " +
-              transitions[p.status].join(" or ") +
-              "."
-          : "This parcel is already " + p.status.toLowerCase() + ".",
+        "This milestone was already scanned here within five minutes.",
       );
-    const event = uid(),
-      now = Date.now(),
-      iid = uid();
-    // A version match admits exactly one transition. All subsequent writes require this new event ID.
-    const batch = [
+    const after = p.events.findIndex((e) => e.at > at);
+    const index = after < 0 ? p.events.length : after;
+    const prev = p.events[index - 1],
+      next = p.events[index];
+    if (!prev) return fail("The scan must follow label creation.");
+    if (!canTransition(prev.status, status)) {
+      const options = transitions[prev.status];
+      return fail(
+        options.length
+          ? "After " + prev.status + ", choose " + options.join(" or ") + "."
+          : "This parcel is already " + prev.status.toLowerCase() + ".",
+      );
+    }
+    if (next && !canTransition(status, next.status))
+      return fail(
+        "This scan conflicts with the next milestone, " + next.status + ".",
+      );
+    const event = { id: uid(), status, facility, at, version: p.version + 1 };
+    const [insert] = await db.batch([
       q(
-        `INSERT INTO scan_events (id,org_id,shipment_id,status,facility,note,actor_id,request_id,created_at,version)
-       SELECT ?,org_id,id,?,?,?,?,?,?,version+1 FROM shipments WHERE id=? AND org_id=? AND version=? AND ${guard}
-       ON CONFLICT(org_id,request_id) DO NOTHING`,
-        event,
+        `INSERT INTO scan_events (id,org_id,shipment_id,status,facility,note,actor_id,request_id,created_at,version,occurred_at)
+         SELECT ?,org_id,id,?,?,?,?,?,?,version+1,? FROM shipments WHERE id=? AND org_id=? AND version=? AND ${guard}
+         ON CONFLICT(org_id,request_id) DO NOTHING`,
+        event.id,
         status,
         facility,
         note,
         v.id,
         key,
         now,
+        at,
         p.id,
         v.orgId,
         p.version,
         ...actor(v),
       ),
-      q(
-        `UPDATE shipments SET version=version+1,status=?,facility=?,updated_at=?
-       WHERE id=? AND org_id=? AND EXISTS(SELECT 1 FROM scan_events WHERE id=?)`,
-        status,
-        facility,
-        now,
+      project(
+        v,
         p.id,
-        v.orgId,
-        event,
+        next ? p.events[p.events.length - 1] : event,
+        "scan_events",
+        event.id,
       ),
-    ];
-    if (status === "Exception")
-      batch.push(
-        q(
-          `INSERT INTO issues (id,org_id,shipment_id,type,priority,description,status,created_at,request_id)
-      SELECT ?,org_id,shipment_id,'Delivery exception','High',note,'Open',created_at,? FROM scan_events
-      WHERE id=? AND NOT EXISTS(SELECT 1 FROM issues WHERE org_id=? AND shipment_id=? AND status!='Resolved')`,
-          iid,
-          uid(),
-          event,
-          v.orgId,
-          p.id,
-        ),
-        q(
-          `INSERT INTO issue_activity (id,org_id,issue_id,actor_id,note,created_at,version,request_id)
-      SELECT ?,org_id,id,?,'Opened from an exception scan',created_at,0,? FROM issues WHERE id=?`,
-          uid(),
-          v.id,
-          uid(),
-          iid,
-        ),
-      );
-    const [insert] = await db.batch(batch);
+    ]);
     if (!insert.meta.changes && !(await duplicate())) return stale();
     return success("Scan recorded.", { id: p.id });
+  }
+  async function voidScan(v: Viewer, f: FormData): Promise<Result> {
+    if (!canScan(v.role)) return fail("Operations access required.");
+    const tracking = field(f, "tracking").toUpperCase(),
+      reason = field(f, "reason"),
+      event = field(f, "eventId"),
+      key = request(f);
+    if (
+      !validTracking(tracking) ||
+      !validKey(key) ||
+      !validKey(event) ||
+      !valid(reason, 1, 500)
+    )
+      return fail("Select a scan and give a reason.");
+    const p = await history(v, tracking);
+    if (!p) return fail("Parcel not found.");
+    const i = p.events.findIndex((e) => e.id === event);
+    if (i < 1) return fail("Select an active scan after label creation.");
+    const next = p.events[i + 1];
+    if (next && !canTransition(p.events[i - 1].status, next.status))
+      return fail("Void the dependent scan first so the timeline stays valid.");
+    const id = uid();
+    const [added] = await db.batch([
+      q(
+        `INSERT INTO scan_voids(id,org_id,event_id,actor_id,reason,created_at,request_id)
+        SELECT ?,org_id,?,?,?,?,? FROM shipments WHERE id=? AND org_id=? AND version=? AND ${guard}
+        ON CONFLICT DO NOTHING`,
+        id,
+        event,
+        v.id,
+        reason,
+        Date.now(),
+        key,
+        p.id,
+        v.orgId,
+        p.version,
+        ...actor(v),
+      ),
+      project(
+        v,
+        p.id,
+        next ? p.events[p.events.length - 1] : p.events[i - 1],
+        "scan_voids",
+        id,
+      ),
+    ]);
+    return added.meta.changes
+      ? success("Scan voided. The original stays in staff history.", {
+          id: p.id,
+        })
+      : stale();
   }
   async function open(v: Viewer, f: FormData) {
     if (!authorized(v)) return fail("Staff access required.");
@@ -229,7 +362,7 @@ export function records(db: D1Database) {
       key = request(f);
     if (
       !validKey(key) ||
-      !trackFormat.test(tracking) ||
+      !validTracking(tracking) ||
       !valid(description, 3, 500) ||
       !["Low", "Normal", "High"].includes(priority) ||
       !issueTypes.some((x) => x === type)
@@ -287,12 +420,13 @@ export function records(db: D1Database) {
     if (action !== "assign" && !note)
       return fail("Enter a note or resolution.");
     const c = await q(
-      "SELECT status,owner,resolution,version FROM issues WHERE id=? AND org_id=?",
+      "SELECT status,owner,assignee,resolution,version FROM issues WHERE id=? AND org_id=?",
       id,
       v.orgId,
     ).first<{
       status: string;
       owner: string | null;
+      assignee: string | null;
       resolution: string | null;
       version: number;
     }>();
@@ -301,17 +435,27 @@ export function records(db: D1Database) {
       return fail(
         "The issue status changed. Refresh to check the latest update.",
       );
+    const target =
+      action === "assign"
+        ? await q(
+            "SELECT id,name FROM staff WHERE id=? AND org_id=? AND role IN ('admin','support')",
+            field(f, "assignee") || v.id,
+            v.orgId,
+          ).first<{ id: string; name: string }>()
+        : null;
+    if (action === "assign" && !target)
+      return fail("Choose an active support team member.");
     const status =
       action === "resolve"
         ? "Resolved"
         : action === "reopen"
           ? "Open"
           : action === "assign"
-            ? "In progress"
+            ? "Investigating"
             : c.status;
     const owner =
       action === "assign"
-        ? v.name
+        ? target!.name
         : action === "resolve"
           ? (c.owner ?? v.name)
           : c.owner;
@@ -321,22 +465,28 @@ export function records(db: D1Database) {
       q(
         `INSERT INTO issue_activity (id,org_id,issue_id,actor_id,note,created_at,version,request_id)
        SELECT ?,org_id,id,?,?,?,version+1,? FROM issues WHERE id=? AND org_id=? AND version=? AND ${guard}
+       AND (? IS NULL OR EXISTS(SELECT 1 FROM staff WHERE id=? AND org_id=? AND role IN ('admin','support')))
        ON CONFLICT(org_id,request_id) DO NOTHING`,
         event,
         v.id,
-        action + ": " + (note || v.name),
+        action + ": " + (target ? target.name + " " : "") + note,
         now,
         key,
         id,
         v.orgId,
         c.version,
         ...actor(v),
+        target?.id ?? null,
+        target?.id ?? null,
+        v.orgId,
       ),
       q(
-        `UPDATE issues SET status=?,owner=?,resolution=?,version=version+1
+        `UPDATE issues SET status=?,owner=?,assignee=?,resolved_at=?,resolution=?,version=version+1
        WHERE id=? AND org_id=? AND EXISTS(SELECT 1 FROM issue_activity WHERE id=?)`,
         status,
         owner,
+        target?.id ?? c.assignee ?? (action === "resolve" ? v.id : null),
+        action === "resolve" ? now : null,
         action === "resolve" ? note : action === "reopen" ? null : c.resolution,
         id,
         v.orgId,
@@ -345,5 +495,5 @@ export function records(db: D1Database) {
     ]);
     return added.meta.changes ? success("Case updated.") : stale();
   }
-  return { lookup, register, scan, open, update };
+  return { lookup, register, scan, voidScan, open, update };
 }

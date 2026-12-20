@@ -8,6 +8,20 @@
       "when": 1797723602797,
       "tag": "0000_spooky_mathemanic",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797804464854,
+      "tag": "0001_parcel_workflow",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797804726556,
+      "tag": "0002_staff_sessions",
+      "breakpoints": true
     }
   ]
 }

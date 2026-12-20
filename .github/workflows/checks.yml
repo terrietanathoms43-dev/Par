@@ -21,3 +21,28 @@ jobs:
       - run: npm run build
       - run: npm run test:worker
       - run: node tracking/build.mjs
+      - name: Test mobile staff and customer journeys
+        run: |
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          npm run test:browser
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a clean local instance and verify a restart
+        run: |
+          set -eu
+          docker compose up --build --detach
+          check_app() {
+            curl --fail --retry 18 --retry-delay 2 --retry-all-errors --max-time 8 --silent --show-error http://127.0.0.1:8787/ -o /tmp/parcel-home
+            grep -q 'Enter your tracking number' /tmp/parcel-home
+            curl --fail --silent --show-error http://127.0.0.1:8787/staff/sign-in -o /tmp/parcel-login
+            grep -q 'Staff sign-in needs Supabase configuration' /tmp/parcel-login
+          }
+          check_app
+          docker compose restart
+          check_app
+      - if: failure()
+        run: docker compose logs --tail 75
+      - if: always()
+        run: docker compose down

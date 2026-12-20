@@ -62,13 +62,13 @@ export function StatusIcon({ status }: { status: string }) {
   const I =
     status === "Delivered"
       ? CheckCircle2
-      : status === "Exception"
+      : status === "Delivery attempted"
         ? AlertCircle
         : status === "In transit" || status === "Out for delivery"
           ? Truck
           : status === "At facility"
             ? MapPin
-            : status === "Registered"
+            : status === "Label created"
               ? Box
               : Clock;
   return (
@@ -85,6 +85,11 @@ export function Timeline({
     facility: string;
     createdAt: Date | string | number;
     note?: string;
+    reason?: string | null;
+    voidedAt?: number | null;
+    voidedBy?: string | null;
+    recordedBy?: string;
+    recordedAt?: number;
   }[];
 }) {
   return (
@@ -93,7 +98,26 @@ export function Timeline({
         <li key={i}>
           <StatusIcon status={e.status} />
           <div>
-            <strong>{e.status}</strong>
+            <strong>
+              {e.reason ? "Voided · " : ""}
+              {e.status}
+            </strong>
+            {e.reason && (
+              <p className="notice">
+                {e.reason} · {e.voidedBy} ·{" "}
+                {new Date(e.voidedAt!).toLocaleString("en-JM", {
+                  timeZone: "America/Jamaica",
+                })}
+              </p>
+            )}
+            {e.recordedBy && (
+              <small className="muted">
+                Recorded by {e.recordedBy} ·{" "}
+                {new Date(e.recordedAt!).toLocaleString("en-JM", {
+                  timeZone: "America/Jamaica",
+                })}
+              </small>
+            )}
             <p className="muted">
               {e.facility}
               {e.note ? " · " + e.note : ""}
@@ -106,7 +130,10 @@ export function Timeline({
               }).format(new Date(e.createdAt))}
             </time>
           </div>
-          {i === 0 && <span className="latest-mark">Latest</span>}
+          {i ===
+            events.findIndex((a) => !a.reason && a.status !== "Exception") && (
+            <span className="latest-mark">Latest</span>
+          )}
         </li>
       ))}
     </ol>
@@ -169,7 +196,7 @@ export function CopyButton({
   );
 }
 const progress = [
-  { label: "Registered", Icon: Package },
+  { label: "Label created", Icon: Package },
   { label: "In transit", Icon: ScanLine },
   { label: "Out for delivery", Icon: Truck },
   { label: "Delivered", Icon: PackageCheck },
@@ -182,7 +209,7 @@ export function ShipmentProgress({ status }: { status: string }) {
         ? 2
         : ["In transit", "At facility"].includes(status)
           ? 1
-          : ["Registered", "Received"].includes(status)
+          : ["Label created", "Picked up"].includes(status)
             ? 0
             : -1;
   return (
@@ -190,7 +217,7 @@ export function ShipmentProgress({ status }: { status: string }) {
       {index < 0 ? (
         <p className="notice">
           <AlertCircle size={17} />{" "}
-          {status === "Exception"
+          {status === "Delivery attempted"
             ? "Delivery needs attention. Check the latest scan below."
             : "Parcel returned. Check the latest scan below."}
         </p>

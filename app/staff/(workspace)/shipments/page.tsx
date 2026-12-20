@@ -12,6 +12,7 @@ export default async function Shipments({
 }: {
   searchParams: Promise<{
     q?: string;
+    date?: string;
     status?: string;
     facility?: string;
     new?: string;
@@ -49,7 +50,7 @@ export default async function Shipments({
         </section>
       )}
       <section className="panel">
-        <form className="filter-row" action="/staff/shipments">
+        <form className="filter-row parcel-filters" action="/staff/shipments">
           <div className="input-group search-control">
             <Search size={17} />
             <input
@@ -80,13 +81,20 @@ export default async function Shipments({
               <option key={x}>{x}</option>
             ))}
           </select>
+          <input
+            type="date"
+            name="date"
+            aria-label="Registration date"
+            title="Registration date"
+            defaultValue={params.date}
+          />
           <button className="button secondary">Apply filters</button>
         </form>
         <div className="panel-head">
           <h2>
             {total} {total === 1 ? "shipment" : "shipments"}
           </h2>
-          {(params.q || params.status || params.facility) && (
+          {(params.date || params.q || params.status || params.facility) && (
             <Link href="/staff/shipments" className="inline-link">
               Clear filters
             </Link>
@@ -116,7 +124,11 @@ export default async function Shipments({
               <ChevronRight size={16} />
             </Link>
           ))
-        ) : params.q || params.status || params.facility || params.page ? (
+        ) : params.date ||
+          params.q ||
+          params.status ||
+          params.facility ||
+          params.page ? (
           <Empty
             message="No matching shipments."
             href="/staff/shipments"

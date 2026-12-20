@@ -13,21 +13,31 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { requireViewer } from "@/lib/viewer";
-import { listShipments, listIssues, breakdown } from "@/lib/dal";
+import {
+  listShipments,
+  listIssues,
+  breakdown,
+  attentionCount,
+} from "@/lib/dal";
 import { Badge, Empty } from "@/components/ui";
 import { canScan, formatDate } from "@/lib/domain";
 export default async function Overview() {
   const viewer = await requireViewer();
-  const [{ rows: parcels, total }, { rows: open, total: unresolved }, sum] =
-    await Promise.all([
-      listShipments(viewer, {}, 6),
-      listIssues(viewer, { status: "unresolved" }, 4),
-      breakdown(viewer),
-    ]);
+  const [
+    { rows: parcels, total },
+    { rows: open, total: unresolved },
+    sum,
+    attention,
+  ] = await Promise.all([
+    listShipments(viewer, {}, 6),
+    listIssues(viewer, { status: "unresolved" }, 4),
+    breakdown(viewer),
+    attentionCount(viewer),
+  ]);
   const active = sum([
-    "Received",
+    "Picked up",
     "In transit",
-    "At facility",
+    "Delivery attempted",
     "Out for delivery",
   ]);
   const delivered = sum(["Delivered"]);
@@ -40,7 +50,7 @@ export default async function Overview() {
       href: "/staff/shipments",
     },
     {
-      label: "Active shipments",
+      label: "In progress",
       value: active,
       icon: Truck,
       color: "blue",
@@ -63,20 +73,25 @@ export default async function Overview() {
   ];
   const buckets = [
     {
-      label: "Registered / received",
-      statuses: ["Registered", "Received"],
+      label: "Not yet collected",
+      statuses: ["Label created"],
       color: "registered",
     },
     {
-      label: "In transit / facility",
-      statuses: ["In transit", "At facility"],
+      label: "In progress",
+      statuses: [
+        "Picked up",
+        "In transit",
+        "Delivery attempted",
+        "Out for delivery",
+      ],
       color: "transit",
     },
-    { label: "Out for delivery", statuses: ["Out for delivery"], color: "out" },
+
     { label: "Delivered", statuses: ["Delivered"], color: "delivered" },
     {
-      label: "Exception / returned",
-      statuses: ["Exception", "Returned"],
+      label: "Returned",
+      statuses: ["Returned"],
       color: "exception",
     },
   ].map((b) => ({ ...b, count: sum(b.statuses) }));
@@ -229,7 +244,8 @@ export default async function Overview() {
             <div>
               <h2>Needs attention</h2>
               <p className="muted">
-                {unresolved} unresolved {unresolved === 1 ? "case" : "cases"}
+                {attention} parcels · {unresolved} unresolved{" "}
+                {unresolved === 1 ? "case" : "cases"}
               </p>
             </div>
             <Link className="inline-link" href="/staff/issues">

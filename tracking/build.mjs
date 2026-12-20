@@ -8,7 +8,13 @@ await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 if (!staticOnly) {
   await mkdir(out + "/api");
-  await copyFile("tracking/api/track.mjs", out + "/api/track.mjs");
+  await build({
+    entryPoints: ["tracking/api/track.mjs"],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    outfile: out + "/api/track.mjs",
+  });
 }
 for (const file of [
   "public/geist.woff2",

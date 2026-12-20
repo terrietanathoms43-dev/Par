@@ -1,5 +1,5 @@
 import { publicTrack } from "@/lib/dal";
-import { trackFormat } from "@/lib/domain";
+import { validTracking } from "@/lib/domain";
 export const dynamic = "force-dynamic";
 // A read-only endpoint. Never return a shipment row or a raw event.
 export async function POST(request: Request) {
@@ -9,10 +9,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Too large" }, { status: 413 });
   const input = await request.json().catch(() => null);
   const code =
-    input && typeof input === "object" && "tracking" in input && typeof input.tracking === "string"
+    input &&
+    typeof input === "object" &&
+    "tracking" in input &&
+    typeof input.tracking === "string"
       ? input.tracking.trim().toUpperCase()
       : "";
-  if (!trackFormat.test(code))
+  if (!validTracking(code))
     return Response.json({ result: null }, { status: 400 });
   const result = await publicTrack(code);
   if (result === "limited")

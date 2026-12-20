@@ -1,3 +1,4 @@
+import { formatDate } from "../lib/domain";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -53,13 +54,20 @@ export function SignIn({ failed }: { failed: boolean }) {
   );
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState<boolean | null>(null);
+  const [check, setCheck] = useState(0);
   useEffect(() => {
+    let active = true;
     googleAvailable()
-      .then(setGoogle)
-      .catch(() =>
-        setMessage("Could not reach sign-in. Try again in a moment."),
-      );
-  }, []);
+      .then((enabled) => {
+        if (active) setGoogle(enabled);
+      })
+      .catch(() => {
+        if (active) setMessage("Could not check Google sign-in. Try again.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [check]);
   async function start(e?: FormEvent<HTMLFormElement>) {
     e?.preventDefault();
     if (!client || busy) return;
@@ -119,7 +127,7 @@ export function SignIn({ failed }: { failed: boolean }) {
           </p>
           <button
             className="button secondary"
-            disabled={busy || google === false}
+            disabled={busy || google !== true}
             onClick={() => start()}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -142,6 +150,18 @@ export function SignIn({ failed }: { failed: boolean }) {
             </svg>
             Continue with Google
           </button>
+          {google === null && message.startsWith("Could not check") && (
+            <button
+              type="button"
+              className="customer-link"
+              onClick={() => {
+                setMessage("");
+                setCheck((x) => x + 1);
+              }}
+            >
+              Retry Google check
+            </button>
+          )}
           {google === false && (
             <small>Google sign-in isn’t available yet.</small>
           )}
@@ -174,8 +194,9 @@ const size = 8;
 const time = new Intl.DateTimeFormat("en-JM", {
   dateStyle: "medium",
   timeStyle: "short",
+  timeZone: "America/Jamaica",
 });
-type Item = { tracking: string; result: PublicResult };
+type Item = { tracking: string; result: PublicResult; stale?: boolean };
 export function Dashboard({
   user,
   onTrack,
@@ -208,8 +229,14 @@ export function Dashboard({
           .range(page * size, (page + 1) * size - 1)
           .abortSignal(ac.signal);
         if (!active) return;
+        if (page > 0 && error?.code === "PGRST103") {
+          setItems([]);
+          setPage(page - 1);
+          return;
+        }
         if (error || !data || count === null) throw Error();
         if (!data.length && page > 0) {
+          setItems([]);
           setPage(page - 1);
           return;
         }
@@ -232,9 +259,16 @@ export function Dashboard({
             const result = await lookupParcel(tracking, ac.signal);
             if (active)
               setItems((list) =>
-                list.map((p) =>
-                  p.tracking === tracking ? { tracking, result } : p,
-                ),
+                list.map((p) => {
+                  if (p.tracking !== tracking) return p;
+                  if (
+                    (result === "error" || result === "limited") &&
+                    p.result &&
+                    typeof p.result === "object"
+                  )
+                    return { ...p, stale: true };
+                  return { tracking, result };
+                }),
               );
           }),
         );
@@ -257,6 +291,12 @@ export function Dashboard({
       document.removeEventListener("visibilitychange", load);
     };
   }, [page, refresh, user.id]);
+  function changePage(next: number) {
+    // Never show a newly selected page with the previous page's actions.
+    setItems([]);
+    setBusy(true);
+    setPage(next);
+  }
   async function remove(tracking: string) {
     if (
       !client ||
@@ -274,6 +314,7 @@ export function Dashboard({
         .eq("tracking", tracking);
       if (error) throw error;
       setItems((list) => list.filter((p) => p.tracking !== tracking));
+      if (items.length === 1 && page > 0) setPage(page - 1);
       setRefresh((x) => x + 1);
     } catch {
       setError("Couldn’t remove this parcel. Try again.");
@@ -321,7 +362,7 @@ export function Dashboard({
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
-        {total === null && !error && (
+        {(total === null || (busy && items.length === 0)) && !error && (
           <p role="status">Loading saved parcels…</p>
         )}
         {total === 0 && (
@@ -332,7 +373,7 @@ export function Dashboard({
           </div>
         )}
         <div className="parcel-grid">
-          {items.map(({ tracking, result }) => (
+          {items.map(({ tracking, result, stale }) => (
             <article key={tracking} className="saved-card panel">
               <div className="account-bar">
                 <Link
@@ -346,13 +387,28 @@ export function Dashboard({
               {result && typeof result === "object" ? (
                 <>
                   <Badge status={result.status} />
+                  {stale && (
+                    <p role="status">Last known progress. Refresh pending.</p>
+                  )}
                   <p className="parcel-facility">
                     <MapPin size={16} />
                     {result.facility}
                   </p>
                   <p className="muted">
-                    Last scan · {time.format(result.updatedAt)}
+                    Last scan · {time.format(result.updatedAt)} (Jamaica)
                   </p>
+                  {result.needsAttention && (
+                    <p className="notice">
+                      The courier is reviewing a delivery issue.
+                    </p>
+                  )}
+                  {result.eta &&
+                    !["Delivered", "Returned"].includes(result.status) && (
+                      <p>
+                        Estimated delivery ·{" "}
+                        {formatDate(result.eta + "T12:00:00-05:00")}
+                      </p>
+                    )}
                   <ShipmentProgress status={result.status} />
                   <details>
                     <summary>
@@ -387,8 +443,8 @@ export function Dashboard({
           <div className="account-bar">
             <button
               className="button secondary"
-              disabled={!page || busy}
-              onClick={() => setPage(page - 1)}
+              disabled={!page || busy || !!removing}
+              onClick={() => changePage(page - 1)}
             >
               Previous
             </button>
@@ -397,8 +453,8 @@ export function Dashboard({
             </span>
             <button
               className="button secondary"
-              disabled={(page + 1) * size >= total || busy}
-              onClick={() => setPage(page + 1)}
+              disabled={(page + 1) * size >= total || busy || !!removing}
+              onClick={() => changePage(page + 1)}
             >
               Next
             </button>

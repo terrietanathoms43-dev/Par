@@ -46,3 +46,4 @@ yarn-error.log*
 /.parcel-data/
 /test-results/
 !.env.example
+/supabase/.temp/

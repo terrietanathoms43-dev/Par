@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { lookupParcel, canSave, normalize } from "../tracking/customer.ts";
+const tracking = "PQ-" + "F".repeat(24);
+const event = { facility: "test-depot", createdAt: 1, status: "Received" };
+const record = {
+  tracking,
+  facility: event.facility,
+  updatedAt: 1,
+  status: event.status,
+  timeline: [event],
+};
+const signal = new AbortController().signal;
+test("a matching successful lookup can be saved and later progress is read fresh", async (t) => {
+  const fetcher = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/track");
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.cache, "no-store");
+    assert.deepEqual(JSON.parse(init.body), { tracking });
+    return Response.json({ result: record });
+  });
+  const code = " " + tracking.toLowerCase() + " ";
+  assert.equal(normalize(code), tracking);
+  const found = await lookupParcel(code, signal);
+  assert.ok(canSave(code, found));
+  assert.equal(found.status, "Received");
+  fetcher.mock.mockImplementationOnce(async () =>
+    Response.json({
+      result: {
+        ...record,
+        updatedAt: 2,
+        status: "In transit",
+        timeline: [{ ...event, createdAt: 2, status: "In transit" }, event],
+      },
+    }),
+  );
+  const updated = await lookupParcel(code, signal);
+  assert.equal(updated.status, "In transit");
+  assert.equal(updated.timeline.length, 2);
+});
+test("invalid, missing, mismatched, throttled and failed lookups cannot be saved", async (t) => {
+  const fetcher = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ result: null }, { status: 404 }),
+  );
+  assert.equal(await lookupParcel("PQ-", signal), null);
+  assert.equal(fetcher.mock.callCount(), 0);
+  assert.equal(await lookupParcel(tracking, signal), null);
+  for (const response of [
+    Response.json({ result: { ...record, tracking: "PQ-" + "D".repeat(24) } }),
+    Response.json({ result: { ...record, timeline: [] } }),
+    new Response("unavailable", { status: 503 }),
+    new Response(null, { status: 429 }),
+  ]) {
+    fetcher.mock.mockImplementationOnce(async () => response);
+    const result = await lookupParcel(tracking, signal);
+    assert.equal(canSave(tracking, result), false);
+    assert.equal(result, response.status === 429 ? "limited" : "error");
+  }
+  assert.equal(canSave(tracking, null), false);
+});

@@ -21,6 +21,15 @@ for (const file of [
 ]) {
   await copyFile(file, out + "/" + file.replace(/^[^/]+\//, ""));
 }
+const url = process.env.PARCELIQ_SUPABASE_URL || "";
+const key = process.env.PARCELIQ_SUPABASE_PUBLISHABLE_KEY || "";
+if (
+  (url || key) &&
+  (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url) ||
+    !key.startsWith("sb_publishable_"))
+) {
+  throw new Error("Use the Supabase project URL and a publishable key only.");
+}
 await build({
   bundle: true,
   platform: "browser",
@@ -30,7 +39,11 @@ await build({
   entryPoints: ["tracking/main.tsx"],
   outfile: out + "/tracking.js",
   jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    "process.env.PARCELIQ_SUPABASE_URL": JSON.stringify(url),
+    "process.env.PARCELIQ_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(key),
+  },
   alias: {
     "next/link": resolve("tracking/link.tsx"),
     "next/image": resolve("tracking/photo.tsx"),

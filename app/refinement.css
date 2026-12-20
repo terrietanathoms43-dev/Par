@@ -1846,3 +1846,48 @@ a .lucide-arrow-left {
 .pager {
   padding: 18px 0;
 }
+
+/* Customer accounts and saved shipments */
+.customer-link,.forget { padding:0; background:none; border:0; color:var(--primary); font-weight:600; font-size:0.94rem; text-align:left }
+.customer-link:hover,.forget:hover { text-decoration:underline }
+.customer-login { display:grid; grid-template-columns: 0.85fr 1fr; max-width:55rem; margin: 2vh auto; overflow:hidden; border-radius:1.3rem }
+.account-photo { background: center / cover url(/parcel-hero.webp); }
+.login-body { padding:clamp(1.4rem,4vw,3.25rem); display:grid; gap:1rem; font-size:1rem }
+.login-body h1,.parcel-home h1 { font-size:clamp(1.8rem,4vw,2.5rem); line-height:1.1; letter-spacing:-.055em }
+.login-body form { display:grid; gap:.7rem }
+.login-body input { min-width:0; border:1px solid var(--border); background:var(--background); color:var(--foreground); padding:.8rem; border-radius:.7rem }
+.login-body .button { min-height:48px }
+.login-body .customer-link { text-align:center }
+.account-or { display:flex; align-items:center; gap:.8rem; color:var(--muted); font-size:.875rem }
+.account-or:before,.account-or:after { content:""; background:var(--border); height:1px; flex:1 }
+.account-bar,.save-strip {display:flex;justify-content:space-between;align-items:center;gap:.9rem}
+.account-bar > div {min-width:0; overflow-wrap:anywhere}
+.parcel-home {max-width:64rem; margin:auto; display:grid; gap:1.4rem; font-size:1rem }
+.parcel-home .track-form {margin:0; max-width:42rem}
+.parcel-summary {margin-top:.75rem; border-top:1px solid var(--border); padding-top:1.5rem}
+.parcel-home .muted {font-size:.91rem}
+.parcel-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.saved-card,.parcel-empty { padding:clamp(1rem,2vw,1.6rem);display:flex;flex-direction:column;align-items:flex-start;gap:.7rem;min-width:0 }
+.saved-card .account-bar,.saved-card details,.saved-card .progress-wrap {width:100%}
+.saved-card .mono {font-size:.91rem; overflow-wrap:anywhere}
+.saved-card .parcel-facility,.forget {display:flex;gap:.38rem;align-items:center;overflow-wrap:anywhere}
+.saved-card .parcel-facility svg {flex-shrink:0}
+.saved-card .shipment-progress {margin:0}
+.saved-card summary {display:flex; justify-content:space-between; cursor:pointer; font-weight:600; padding:.9rem 0;border-top:1px solid var(--border)}
+.saved-card details[open] summary svg {transform:rotate(180deg)}
+.forget {color:var(--muted);font-size:.875rem;min-height:36px}
+.parcel-empty {align-items:center;padding:3rem 1.1rem;text-align:center}
+.parcel-empty svg { color:var(--primary) }
+.rotating {animation:parcel-rotate 1.8s linear infinite}
+@keyframes parcel-rotate {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.rotating{animation:none}}
+@media(max-width:850px){
+  .parcel-grid,.customer-login{grid-template-columns:minmax(0,1fr)}
+  .account-photo {height:9rem}
+  .customer-login {max-width:30rem;margin:0 auto}
+  .public-nav:has(.customer-nav) .public-nav-link {display:none}
+  .account-bar,.save-strip {gap:.5rem}
+  .parcel-home {grid-template-columns:minmax(0,1fr)}
+  .public-header .customer-nav {font-size:.875rem; min-height:39px}
+  .customer .public-header .customer-link{font-size:.87rem}
+}

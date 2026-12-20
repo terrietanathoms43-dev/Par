@@ -1,0 +1,410 @@
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  ArrowUpRight,
+  Boxes,
+  ChevronDown,
+  LogOut,
+  Mail,
+  MapPin,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import {
+  Brand,
+  ThemeToggle,
+  ShipmentProgress,
+  Timeline,
+  Badge,
+  CopyButton,
+} from "../components/ui";
+import { TrackingForm, type PublicResult } from "../components/tracking";
+import { client, googleAvailable, lookupParcel, normalize } from "./customer";
+import type { User } from "@supabase/supabase-js";
+
+export function AccountShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="public-page customer">
+      <header className="public-header">
+        <Brand />
+        <nav className="public-nav">
+          <Link href="/?guest" className="customer-link">
+            Track a parcel
+          </Link>
+          <ThemeToggle />
+        </nav>
+      </header>
+      <main className="public-main">{children}</main>
+      <footer className="public-footer">
+        <Brand />
+        <Link href="https://parceliq.terrietanathoms43.chatgpt.site/staff/sign-in">
+          Staff portal <ArrowUpRight size={15} />
+        </Link>
+      </footer>
+    </div>
+  );
+}
+
+export function SignIn({ failed }: { failed: boolean }) {
+  const [message, setMessage] = useState(
+    failed
+      ? "Sign-in was interrupted or the link expired. Please try again."
+      : "",
+  );
+  const [busy, setBusy] = useState(false);
+  const [google, setGoogle] = useState<boolean | null>(null);
+  useEffect(() => {
+    googleAvailable()
+      .then(setGoogle)
+      .catch(() =>
+        setMessage("Could not reach sign-in. Try again in a moment."),
+      );
+  }, []);
+  async function start(e?: FormEvent<HTMLFormElement>) {
+    e?.preventDefault();
+    if (!client || busy) return;
+    const email = e
+      ? String(new FormData(e.currentTarget).get("email")).trim()
+      : "";
+    setBusy(true);
+    setMessage("");
+    const redirectTo = location.origin + "/";
+    try {
+      if (e) {
+        const { error } = await client.auth.signInWithOtp({
+          email,
+          options: { emailRedirectTo: redirectTo },
+        });
+        if (error) throw error;
+        setMessage(
+          "Check your email. Open the sign-in link in this browser to continue.",
+        );
+      } else {
+        if (!(await googleAvailable())) {
+          setGoogle(false);
+          return;
+        }
+        const { error } = await client.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo },
+        });
+        if (error) throw error;
+      }
+    } catch {
+      setMessage(
+        e
+          ? "We couldn’t send the sign-in link. Check your email address or try again later."
+          : "Google sign-in is unavailable. Please try again later.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <AccountShell>
+      <section className="customer-login panel">
+        <div
+          className="account-photo"
+          role="img"
+          aria-label="Parcels ready for delivery"
+        />
+        <div className="login-body">
+          <div className="eyebrow">
+            <Boxes size={20} /> My parcels
+          </div>
+          <h1>Sign in to ParcelIQ</h1>
+          <p className="muted">
+            Enter a tracking number once. We’ll save each parcel you track and
+            show its latest progress on all your devices.
+          </p>
+          <button
+            className="button secondary"
+            disabled={busy || google === false}
+            onClick={() => start()}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M22.6 12.2q0-1.2-.2-2.2H12v4.2h6a5 5 0 0 1-2.2 3.3v2.8h3.6q3.2-3 3.2-8.1Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23q4.5 0 7.4-2.7l-3.6-2.8A6.65 6.65 0 0 1 5.7 14H2v2.9A11.2 11.2 0 0 0 12 23Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.7 14a6.6 6.6 0 0 1 0-4V7.1H2a11 11 0 0 0 0 9.8Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.4q2.7 0 4.3 1.7L19.5 4A11.15 11.15 0 0 0 2 7.1L5.7 10A6.65 6.65 0 0 1 12 5.4Z"
+              />
+            </svg>
+            Continue with Google
+          </button>
+          {google === false && (
+            <small>Google sign-in isn’t available yet.</small>
+          )}
+          <div className="account-or">or</div>
+          <form onSubmit={start}>
+            <label htmlFor="email">Email address</label>
+            <input
+              name="email"
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="you@example.com"
+            />
+            <button className="button primary" disabled={busy}>
+              <Mail size={18} /> Email me a sign-in link
+            </button>
+          </form>
+          {message && <p role="status">{message}</p>}
+          <Link href="/?guest" className="customer-link">
+            Track without signing in
+          </Link>
+        </div>
+      </section>
+    </AccountShell>
+  );
+}
+
+const size = 8;
+const time = new Intl.DateTimeFormat("en-JM", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+type Item = { tracking: string; result: PublicResult };
+export function Dashboard({
+  user,
+  onTrack,
+}: {
+  user: User;
+  onTrack: (code: string) => void;
+}) {
+  const [page, setPage] = useState(0);
+  const [items, setItems] = useState<Item[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState("");
+  useEffect(() => {
+    let active = true,
+      running = false;
+    const ac = new AbortController();
+    async function load() {
+      if (!client || document.hidden || running) return;
+      running = true;
+      setBusy(true);
+      try {
+        const { data, count, error } = await client
+          .from("saved_parcels")
+          .select("tracking", { count: "exact" })
+          .eq("user_id", user.id)
+          .order("saved_at", { ascending: false })
+          .order("tracking")
+          .range(page * size, (page + 1) * size - 1)
+          .abortSignal(ac.signal);
+        if (!active) return;
+        if (error || !data || count === null) throw Error();
+        if (!data.length && page > 0) {
+          setPage(page - 1);
+          return;
+        }
+        setTotal(count);
+        setError("");
+        const rows = data
+          .map(({ tracking }) => normalize(tracking))
+          .filter(Boolean);
+        setItems((previous) =>
+          rows.map(
+            (tracking) =>
+              previous.find((p) => p.tracking === tracking) ?? {
+                tracking,
+                result: "loading",
+              },
+          ),
+        );
+        await Promise.all(
+          rows.map(async (tracking) => {
+            const result = await lookupParcel(tracking, ac.signal);
+            if (active)
+              setItems((list) =>
+                list.map((p) =>
+                  p.tracking === tracking ? { tracking, result } : p,
+                ),
+              );
+          }),
+        );
+      } catch {
+        if (active) setError("Couldn’t refresh your saved parcels. Try again.");
+      } finally {
+        running = false;
+        if (active) setBusy(false);
+      }
+    }
+    void load();
+    const timer = window.setInterval(load, 60000);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("online", load);
+    return () => {
+      active = false;
+      ac.abort();
+      clearInterval(timer);
+      window.removeEventListener("online", load);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [page, refresh, user.id]);
+  async function remove(tracking: string) {
+    if (
+      !client ||
+      !window.confirm(
+        "Remove " + tracking + " from My parcels? This won’t affect delivery.",
+      )
+    )
+      return;
+    setRemoving(tracking);
+    try {
+      const { error } = await client
+        .from("saved_parcels")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("tracking", tracking);
+      if (error) throw error;
+      setItems((list) => list.filter((p) => p.tracking !== tracking));
+      setRefresh((x) => x + 1);
+    } catch {
+      setError("Couldn’t remove this parcel. Try again.");
+    } finally {
+      setRemoving("");
+    }
+  }
+  async function signOut() {
+    try {
+      const result = await client?.auth.signOut({ scope: "local" });
+      if (result?.error) throw result.error;
+      location.replace("/");
+    } catch {
+      setError("Sign-out failed. Please try again.");
+    }
+  }
+  return (
+    <AccountShell>
+      <section className="parcel-home">
+        <div className="account-bar">
+          <div>
+            <h1>My parcels</h1>
+            <p className="muted">{user.email}</p>
+          </div>
+          <button className="button secondary" onClick={signOut}>
+            <LogOut size={16} /> Sign out
+          </button>
+        </div>
+        <TrackingForm onTrack={onTrack} />
+        <div className="account-bar parcel-summary">
+          <div>
+            <h2>Saved parcels {total !== null && "(" + total + ")"}</h2>
+            <p className="muted">
+              Progress refreshes every minute while this page is open.
+            </p>
+          </div>
+          <button
+            className="icon-button"
+            aria-label="Refresh progress"
+            title="Refresh progress"
+            disabled={busy}
+            onClick={() => setRefresh((x) => x + 1)}
+          >
+            <RefreshCw size={18} className={busy ? "rotating" : ""} />
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {total === null && !error && (
+          <p role="status">Loading saved parcels…</p>
+        )}
+        {total === 0 && (
+          <div className="parcel-empty panel">
+            <Boxes size={38} />
+            <h2>No saved parcels yet</h2>
+            <p>Track a parcel above to save it here automatically.</p>
+          </div>
+        )}
+        <div className="parcel-grid">
+          {items.map(({ tracking, result }) => (
+            <article key={tracking} className="saved-card panel">
+              <div className="account-bar">
+                <Link
+                  className="mono customer-link"
+                  href={"/?tracking=" + tracking}
+                >
+                  {tracking}
+                </Link>
+                <CopyButton value={tracking} />
+              </div>
+              {result && typeof result === "object" ? (
+                <>
+                  <Badge status={result.status} />
+                  <p className="parcel-facility">
+                    <MapPin size={16} />
+                    {result.facility}
+                  </p>
+                  <p className="muted">
+                    Last scan · {time.format(result.updatedAt)}
+                  </p>
+                  <ShipmentProgress status={result.status} />
+                  <details>
+                    <summary>
+                      Shipment history <ChevronDown size={17} />
+                    </summary>
+                    <Timeline events={result.timeline} />
+                  </details>
+                </>
+              ) : (
+                <p role="status">
+                  {result === "loading"
+                    ? "Checking progress…"
+                    : result === "limited"
+                      ? "Please wait a minute before refreshing."
+                      : result === null
+                        ? "Parcel no longer found."
+                        : "Progress temporarily unavailable."}
+                </p>
+              )}
+              <button
+                className="forget"
+                onClick={() => remove(tracking)}
+                disabled={!!removing}
+              >
+                <Trash2 size={15} />
+                Remove from list
+              </button>
+            </article>
+          ))}
+        </div>
+        {total !== null && total > size && (
+          <div className="account-bar">
+            <button
+              className="button secondary"
+              disabled={!page || busy}
+              onClick={() => setPage(page - 1)}
+            >
+              Previous
+            </button>
+            <span>
+              Page {page + 1} of {Math.ceil(total / size)}
+            </span>
+            <button
+              className="button secondary"
+              disabled={(page + 1) * size >= total || busy}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </section>
+    </AccountShell>
+  );
+}

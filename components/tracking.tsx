@@ -34,9 +34,28 @@ export type PublicResult =
   | "limited"
   | "error"
   | "loading";
-function TrackingForm({ lookup = "" }: { lookup?: string }) {
+export function TrackingForm({
+  lookup = "",
+  onTrack,
+}: {
+  lookup?: string;
+  onTrack?: (code: string) => void;
+}) {
   return (
-    <form className="track-form" action="/">
+    <form
+      className="track-form"
+      action="/"
+      onSubmit={
+        onTrack
+          ? (e) => {
+              e.preventDefault();
+              onTrack(
+                String(new FormData(e.currentTarget).get("tracking") ?? ""),
+              );
+            }
+          : undefined
+      }
+    >
       <label htmlFor="tracking">Tracking number</label>
       <div className="track-input">
         <Search size={20} />
@@ -62,7 +81,13 @@ function TrackingForm({ lookup = "" }: { lookup?: string }) {
 export function TrackingPage({
   lookup,
   result,
+  accountNav,
+  accountHint,
+  onTrack,
 }: {
+  accountNav?: React.ReactNode;
+  accountHint?: React.ReactNode;
+  onTrack?: (code: string) => void;
   lookup: string;
   result: PublicResult;
 }) {
@@ -77,6 +102,7 @@ export function TrackingPage({
           <Link href="/staff/sign-in" className="public-nav-link">
             Staff portal <ArrowUpRight size={14} />
           </Link>
+          {accountNav}
           <ThemeToggle />
         </div>
       </header>
@@ -87,7 +113,7 @@ export function TrackingPage({
               <Link href="/" className="inline-link">
                 <ArrowLeft size={16} /> Track another parcel
               </Link>
-              <TrackingForm lookup={lookup} />
+              <TrackingForm key={lookup} lookup={lookup} onTrack={onTrack} />
             </div>
             {result === "loading" ? (
               <section className="panel no-tracking" role="status">
@@ -105,6 +131,7 @@ export function TrackingPage({
               </section>
             ) : result ? (
               <>
+                {accountHint}
                 <section className="tracking-ticket panel">
                   <div className="ticket-head">
                     <div>
@@ -135,7 +162,8 @@ export function TrackingPage({
                     <div className="panel-head">
                       <h2>Shipment history</h2>
                       <span className="muted">
-                        {result.timeline.length} updates
+                        {result.timeline.length}{" "}
+                        {result.timeline.length === 1 ? "update" : "updates"}
                       </span>
                     </div>
                     <div className="panel-body">
@@ -186,8 +214,9 @@ export function TrackingPage({
                   the updates you need, in one place.
                 </p>
                 <div className="tracking-widget">
-                  <TrackingForm />
+                  <TrackingForm onTrack={onTrack} />
                 </div>
+                {accountHint}
                 <div className="hero-trust">
                   <ShieldCheck size={17} /> Your personal delivery information
                   stays private.

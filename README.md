@@ -47,3 +47,11 @@ The Vercel project `par` serves https://par-dusky.vercel.app from the root of th
 Only `/api/track` is rewritten to the existing customer API at https://parceliq-tracking.vercel.app/api/track. The `par` project needs no server credentials. Keep the standalone portal running for printed labels and the API. Changes to the standalone function still require a separate deployment of `out/portal`. Staff links go directly to the authenticated Sites workspace.
 
 After publishing, open the production URL signed out. Confirm an unknown, well-formed tracking number returns “Parcel not found”, an authorized test lookup in an isolated database returns the public timeline, and the staff link leads to sign-in.
+
+### Customer accounts
+
+The public portal at https://par-dusky.vercel.app uses Supabase Auth with Google OAuth (PKCE) and an optional email sign-in link. Customer identity never grants staff permissions. Anyone may still track one number signed out. While signed in, submitting a valid number saves it automatically after a successful lookup. Opening a shared URL alone does not save it. An explicit guest save request can be held in that tab for 15 minutes during sign-in.
+
+Apply the SQL in `supabase/migrations` to the customer project only. Supply `PARCELIQ_SUPABASE_URL` and `PARCELIQ_SUPABASE_PUBLISHABLE_KEY` to the Vercel production build. No secret key is used. Set the Auth site URL and allowed callback to `https://par-dusky.vercel.app/`. Enable Google in Supabase with the OAuth web client for this project and the Supabase provider callback URL. Configure email delivery and confirm the approved redirect before enabling email links for the general public.
+
+The saved list contains a user ID, tracking number and save time. RLS restricts access to the owner. Removing a number never changes a shipment. The dashboard requests live public progress for up to eight visible parcels per page every minute, on resume and on reconnection. Test with two separate customer accounts before launch. Confirm that a scan appears on the first account and that the other account cannot read or delete the bookmark.

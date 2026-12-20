@@ -86,7 +86,7 @@ export function SignIn({ failed }: { failed: boolean }) {
     const redirectTo = location.origin + "/";
     try {
       if (e) {
-        setRetryAt(Date.now() + 60000);
+        setRetryAt(Date.now() + 300000);
         setNow(Date.now());
         const { error } = await client.auth.signInWithOtp({
           email,
@@ -189,7 +189,7 @@ export function SignIn({ failed }: { failed: boolean }) {
               placeholder="you@example.com"
             />
             <button className="button primary" disabled={busy || remaining > 0}>
-              <Mail size={18} /> {remaining > 0 ? `Try again in ${remaining}s` : "Email me a sign-in link"}
+              <Mail size={18} /> {remaining > 0 ? `Try again in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Email me a sign-in link"}
             </button>
           </form>
           {message && <p role="status">{message}</p>}

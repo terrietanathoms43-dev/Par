@@ -230,11 +230,13 @@ export function Dashboard({
           .abortSignal(ac.signal);
         if (!active) return;
         if (page > 0 && error?.code === "PGRST103") {
+          setItems([]);
           setPage(page - 1);
           return;
         }
         if (error || !data || count === null) throw Error();
         if (!data.length && page > 0) {
+          setItems([]);
           setPage(page - 1);
           return;
         }
@@ -289,6 +291,12 @@ export function Dashboard({
       document.removeEventListener("visibilitychange", load);
     };
   }, [page, refresh, user.id]);
+  function changePage(next: number) {
+    // Never show a newly selected page with the previous page's actions.
+    setItems([]);
+    setBusy(true);
+    setPage(next);
+  }
   async function remove(tracking: string) {
     if (
       !client ||
@@ -354,7 +362,7 @@ export function Dashboard({
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
-        {total === null && !error && (
+        {(total === null || (busy && items.length === 0)) && !error && (
           <p role="status">Loading saved parcels…</p>
         )}
         {total === 0 && (
@@ -435,8 +443,8 @@ export function Dashboard({
           <div className="account-bar">
             <button
               className="button secondary"
-              disabled={!page || busy}
-              onClick={() => setPage(page - 1)}
+              disabled={!page || busy || !!removing}
+              onClick={() => changePage(page - 1)}
             >
               Previous
             </button>
@@ -445,8 +453,8 @@ export function Dashboard({
             </span>
             <button
               className="button secondary"
-              disabled={(page + 1) * size >= total || busy}
-              onClick={() => setPage(page + 1)}
+              disabled={(page + 1) * size >= total || busy || !!removing}
+              onClick={() => changePage(page + 1)}
             >
               Next
             </button>

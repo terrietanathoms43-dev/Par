@@ -39,6 +39,7 @@ const session = {
   expires_at: Math.floor(Date.now() / 1000) + 3600,
   token_type: "bearer",
 };
+const secondPage = Promise.withResolvers();
 const errors = [];
 let saved = [],
   failed = false,
@@ -66,7 +67,7 @@ async function customer(signedIn) {
   });
   page.setDefaultTimeout(6000);
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", (route) => {
+  await page.route("**/*", async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
       method = request.method();
@@ -128,6 +129,7 @@ async function customer(signedIn) {
           return route.fulfill({ status: 204, headers });
         }
         const offset = Number(url.searchParams.get("offset") || 0);
+        if (offset === 8) await secondPage.promise;
         if (offset >= saved.length && offset)
           return route.fulfill({
             status: 416,
@@ -213,14 +215,22 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByText("Page 2 of 2").waitFor();
+  assert.equal(await page.getByText("Remove from list").count(), 0);
+  secondPage.resolve();
+  const last = saved[8];
+  await page.getByText(last, { exact: true }).waitFor();
+  assert.equal(await page.locator(".saved-card").count(), 1);
   page.once("dialog", (d) => d.accept());
   await page.getByText("Remove from list").click();
   await page.getByText("Saved parcels (8)").waitFor();
+  assert.equal(saved.includes(last), false);
+  await page.getByText(saved[0], { exact: true }).waitFor();
   assert.equal(await page.locator(".saved-card").count(), 8);
   saved = saved.concat(trackingNumber());
   await refresh.click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByText("Page 2 of 2").waitFor();
+  await page.getByText(saved[8], { exact: true }).waitFor();
   saved = saved.slice(0, 8);
   await refresh.click();
   await page.getByText("Saved parcels (8)").waitFor();

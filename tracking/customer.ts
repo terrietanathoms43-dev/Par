@@ -62,18 +62,36 @@ export async function lookupParcel(
         (e: Parcel["timeline"][number]) =>
           typeof e?.facility === "string" &&
           Number.isFinite(e.createdAt) &&
-          typeof e.status === "string",
+          typeof e.status === "string" &&
+          (e.status === "Exception" ||
+            statuses.some((s) => s === legacyStatus(e.status))),
       )
     )
       return "error";
     // During rollout, older Workers may still send the legacy milestone names.
     const timeline = result.timeline
       .filter((e) => e.status !== "Exception")
-      .map((e) => ({ ...e, status: legacyStatus(e.status) }));
+      .map(({ facility, createdAt, status }) => ({
+        facility,
+        createdAt,
+        status: legacyStatus(status),
+      }));
     if (!timeline.length) return "error";
     const latest = timeline[0];
+    if (
+      result.status !== "Exception" &&
+      (legacyStatus(result.status) !== latest.status ||
+        result.updatedAt !== latest.createdAt ||
+        result.facility !== latest.facility)
+    )
+      return "error";
+    if (
+      timeline.some((e, i) => i > 0 && e.createdAt > timeline[i - 1].createdAt)
+    )
+      return "error";
     return {
-      ...result,
+      tracking,
+      eta: result.eta ?? null,
       timeline,
       status: latest.status,
       facility: latest.facility,

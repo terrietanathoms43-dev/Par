@@ -74,3 +74,7 @@ Local staff sessions expire within one hour. Sign-out deletes the server session
 2. Apply the new SQL in supabase/migrations to the customer project after the original bookmark migration. Verify legacy and PIQ saves using two test accounts.
 3. Publish both Vercel customer builds and the standalone gateway together with the updated Worker. Pause registration during the change. Publish the Worker with the two new D1 migrations in journal order. Keep both lookup hostnames available.
 4. Before resuming registration, check legacy links, a new label, delivery retry, a void, a private case and resolution. Check a signed-out lookup and staff approval, logout and disabling a staff account. Use isolated test data outside production.
+
+## Browser regression checks
+
+After `npm ci` and `npm run build`, run `CHROMIUM_PATH=/path/to/chrome npm run test:browser`. An installed Playwright Chromium also works without the environment variable. Both suites use disposable data. The staff journey submits the real forms to the compiled Worker, with the identity provider simulated at the network boundary. It covers invalid submissions, print layout, scans, corrections, private issues, resolution and public delivery. The customer journey exercises the portal bundle with isolated provider, bookmark and tracking responses, including interrupted refreshes and removal on the final page. Live identity providers, physical camera scanning and printed output require separate checks.

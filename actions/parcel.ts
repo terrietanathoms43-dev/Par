@@ -68,6 +68,11 @@ export async function changeAccess(_: Result, f: FormData): Promise<Result> {
         "UPDATE staff SET role=?,updated_at=? WHERE id=? AND org_id=? AND EXISTS(SELECT 1 FROM access_log WHERE id=?)",
       )
       .bind(role, now, id, v.orgId, event),
+    db
+      .prepare(
+        "DELETE FROM staff_sessions WHERE staff_id=? AND EXISTS(SELECT 1 FROM access_log WHERE id=? AND role='disabled')",
+      )
+      .bind(id, event),
   ]);
   revalidatePath("/staff/team");
   return changed.meta.changes

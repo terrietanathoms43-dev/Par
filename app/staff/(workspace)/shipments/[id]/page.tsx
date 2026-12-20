@@ -76,7 +76,7 @@ export default async function Detail({
               <>
                 <details className="parcel-fold">
                   <summary>Record a scan</summary>
-                  <ScanForm
+                  <ScanForm lockedTracking
                     tracking={parcel.tracking}
                     initialRequestId={crypto.randomUUID()}
                   />
@@ -136,7 +136,7 @@ export default async function Detail({
             <CopyButton value={parcel.tracking} label="Copy tracking number" />
             <CopyButton
               value={
-                "https://parceliq-tracking.vercel.app/?tracking=" +
+                "https://par-dusky.vercel.app/?tracking=" +
                 parcel.tracking
               }
               label="Copy tracking link"
@@ -145,7 +145,7 @@ export default async function Detail({
             <Link
               className="inline-link"
               href={
-                "https://parceliq-tracking.vercel.app/?tracking=" +
+                "https://par-dusky.vercel.app/?tracking=" +
                 parcel.tracking
               }
             >

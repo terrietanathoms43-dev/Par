@@ -72,3 +72,25 @@ test("a legacy gateway response still loads while Worker and portal versions dif
   assert.equal(view.status, "Picked up");
   assert.equal(view.timeline[0].status, "Picked up");
 });
+
+test("unknown and inconsistent timeline events cannot replace a verified status", async (t) => {
+  const responses = [
+    { ...record, timeline: [{ ...event, status: "unknown" }] },
+    { ...record, timeline: [{ ...event, status: "Delivered" }] },
+    { ...record, timeline: [event, { ...event, createdAt: 2 }] },
+    { ...record, eta: "2026-02-31" },
+    {
+      ...record,
+      internal: "staff-only",
+      timeline: [{ ...event, note: "staff-only", reason: "staff-only" }],
+    },
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ result: responses.shift() }),
+  );
+  for (let i = 0; i < 4; i++)
+    assert.equal(await lookupParcel(tracking, signal), "error");
+  const valid = await lookupParcel(tracking, signal);
+  assert.equal(valid.status, "Picked up");
+  assert.doesNotMatch(JSON.stringify(valid), /staff-only/);
+});

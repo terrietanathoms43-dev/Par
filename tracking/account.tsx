@@ -54,6 +54,8 @@ export function SignIn({ failed }: { failed: boolean }) {
   );
   const [busy, setBusy] = useState(false);
   const [register, setRegister] = useState(false);
+  const [mode, setMode] = useState<"normal" | "verify" | "forgot">("normal");
+  const [address, setAddress] = useState("");
   const [google, setGoogle] = useState<boolean | null>(null);
   const [check, setCheck] = useState(0);
   useEffect(() => {
@@ -81,10 +83,18 @@ export function SignIn({ failed }: { failed: boolean }) {
     const redirectTo = location.origin + "/";
     try {
       if (e) {
-        if (register) {
+        if (mode === "verify") {
+          const { error } = await client.auth.resend({ type: "signup", email, options: { emailRedirectTo: redirectTo } });
+          if (error) throw error;
+          setMessage("If confirmation is needed, check your inbox and spam folder.");
+        } else if (mode === "forgot") {
+          const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: redirectTo + "?recovery=1" });
+          if (error) throw error;
+          setMessage("If an account exists, check your email for a password reset link.");
+        } else if (register) {
           const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } });
           if (error) throw error;
-          if (!data.session) setMessage("Check your email to confirm your account, then sign in with your password.");
+          if (!data.session) { setMode("verify"); setMessage("Check your inbox and spam folder. If no email arrives, request another confirmation below."); }
         } else {
           const { error } = await client.auth.signInWithPassword({ email, password });
           if (error) throw error;
@@ -102,11 +112,19 @@ export function SignIn({ failed }: { failed: boolean }) {
       }
     } catch (error) {
       const status = (error as { status?: number } | null)?.status;
+      const code = (error as { code?: string } | null)?.code;
+      if (code === "email_not_confirmed") setMode("verify");
       setMessage(
         e && status === 429
           ? "Too many requests. Please try again later."
+          : e && code === "email_not_confirmed"
+          ? "Confirm your email before signing in."
+          : e && code === "invalid_credentials"
+          ? "Email or password is incorrect. Try again or reset your password."
+          : e && (status ?? 0) >= 500
+          ? "The authentication service could not complete your request. Please try again later."
           : e
-          ? "Unable to continue. Check your email and password, and confirm your email if required."
+          ? "Unable to continue. Check your details and try again."
           : "Google sign-in is unavailable. Please try again later.",
       );
     } finally {
@@ -125,7 +143,7 @@ export function SignIn({ failed }: { failed: boolean }) {
           <div className="eyebrow">
             <Boxes size={20} /> My parcels
           </div>
-          <h1>{register ? "Create your ParcelIQ account" : "Sign in to ParcelIQ"}</h1>
+          <h1>{mode === "verify" ? "Verify your email" : mode === "forgot" ? "Reset your password" : register ? "Create your ParcelIQ account" : "Sign in to ParcelIQ"}</h1>
           <p className="muted">
             Enter a tracking number once. We’ll save each parcel you track and
             show its latest progress on all your devices.
@@ -180,16 +198,19 @@ export function SignIn({ failed }: { failed: boolean }) {
               autoComplete="email"
               required
               placeholder="you@example.com"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
             />
-            <label htmlFor="password">Password</label>
-            <input id="password" name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 8 : undefined} required />
+            {mode === "normal" && <><label htmlFor="password">Password</label>
+            <input id="password" name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 8 : undefined} required /></>}
             <button className="button primary" disabled={busy}>
-              <Mail size={18} /> {register ? "Create account" : "Sign in"}
+              <Mail size={18} /> {busy ? "Please wait…" : mode === "verify" ? "Resend verification email" : mode === "forgot" ? "Send reset link" : register ? "Create account" : "Sign in"}
             </button>
           </form>
-          <button type="button" className="customer-link" disabled={busy} onClick={() => { setRegister(!register); setMessage(""); }}>
-            {register ? "Already have an account? Sign in" : "New to ParcelIQ? Create an account"}
+          <button type="button" className="customer-link" disabled={busy} onClick={() => { setRegister(mode === "normal" ? !register : false); setMode("normal"); setMessage(""); }}>
+            {mode !== "normal" ? "Back to sign in" : register ? "Already have an account? Sign in" : "New to ParcelIQ? Create an account"}
           </button>
+          {mode === "normal" && <><button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("forgot"); setMessage(""); }}>Forgot password?</button><button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("verify"); setMessage(""); }}>Resend verification email</button></>}
           {message && <p role="status">{message}</p>}
           <Link href="/?guest" className="customer-link">
             Track without signing in
@@ -198,6 +219,27 @@ export function SignIn({ failed }: { failed: boolean }) {
       </section>
     </AccountShell>
   );
+}
+
+export function ResetPassword() {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!client || busy) return;
+    const form = new FormData(e.currentTarget);
+    const password = String(form.get("password") ?? "");
+    if (password !== form.get("confirm")) { setMessage("Passwords do not match."); return; }
+    setBusy(true);
+    try {
+      const { error } = await client.auth.updateUser({ password });
+      if (error) throw error;
+      location.replace("/");
+    } catch {
+      setMessage("Could not update your password. Request a new reset link and try again.");
+    } finally { setBusy(false); }
+  }
+  return <AccountShell><section className="customer-login panel"><div className="login-body"><h1>Choose a new password</h1><form onSubmit={submit}><label htmlFor="new-password">New password</label><input id="new-password" name="password" type="password" autoComplete="new-password" minLength={8} required /><label htmlFor="confirm-password">Confirm password</label><input id="confirm-password" name="confirm" type="password" autoComplete="new-password" minLength={8} required /><button className="button primary" disabled={busy}>Update password</button></form>{message && <p role="status">{message}</p>}</div></section></AccountShell>;
 }
 
 const size = 8;

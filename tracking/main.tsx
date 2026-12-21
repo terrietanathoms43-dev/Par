@@ -4,7 +4,7 @@ import { ThemeProvider } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import { TrackingPage, type PublicResult } from "../components/tracking";
-import { AccountShell, Dashboard, SignIn } from "./account";
+import { AccountShell, Dashboard, SignIn, ResetPassword } from "./account";
 import {
   canSave,
   client,
@@ -175,6 +175,7 @@ function Portal() {
   const [user, setUser] = useState<User | null | undefined>(
     client ? undefined : null,
   );
+  const [recovery, setRecovery] = useState(params.has("recovery"));
   const [view, setView] = useState({ code: original, owner: "", seq: 0 });
   useEffect(() => {
     if (!client) return;
@@ -182,6 +183,7 @@ function Portal() {
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") setRecovery(true);
       if (initial && event !== "INITIAL_SESSION") return;
       const next = session?.user ?? null;
       if (initial && next && !original && !params.has("guest")) {
@@ -190,7 +192,7 @@ function Portal() {
           sessionStorage.removeItem(pendingKey);
         } catch {}
         if (code) setView({ code, owner: next.id, seq: 1 });
-        if (failed || params.has("signin")) history.replaceState(null, "", "/");
+        if (!params.has("recovery") && (failed || params.has("signin"))) history.replaceState(null, "", "/");
       }
       initial = false;
       if (event === "SIGNED_OUT") setView({ code: "", owner: "", seq: 0 });
@@ -211,6 +213,8 @@ function Portal() {
     setView((prev) => ({ code, owner: user?.id ?? "", seq: prev.seq + 1 }));
     window.scrollTo(0, 0);
   }
+  if (recovery && user) return <ResetPassword />;
+  if (recovery && !user) return <SignIn failed={true} />;
   if (!view.code && client && !params.has("guest")) {
     if (user) return <Dashboard key={user.id} user={user} onTrack={track} />;
     if (params.has("signin") || failed) return <SignIn failed={failed} />;

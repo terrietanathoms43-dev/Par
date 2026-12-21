@@ -53,6 +53,7 @@ export function SignIn({ failed }: { failed: boolean }) {
       : "",
   );
   const [busy, setBusy] = useState(false);
+  const [register, setRegister] = useState(false);
   const [google, setGoogle] = useState<boolean | null>(null);
   const [check, setCheck] = useState(0);
   useEffect(() => {
@@ -74,19 +75,20 @@ export function SignIn({ failed }: { failed: boolean }) {
     const email = e
       ? String(new FormData(e.currentTarget).get("email")).trim()
       : "";
+    const password = e ? String(new FormData(e.currentTarget).get("password") ?? "") : "";
     setBusy(true);
     setMessage("");
     const redirectTo = location.origin + "/";
     try {
       if (e) {
-        const { error } = await client.auth.signInWithOtp({
-          email,
-          options: { emailRedirectTo: redirectTo },
-        });
-        if (error) throw error;
-        setMessage(
-          "Check your email. Open the sign-in link in this browser to continue.",
-        );
+        if (register) {
+          const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } });
+          if (error) throw error;
+          if (!data.session) setMessage("Check your email to confirm your account, then sign in with your password.");
+        } else {
+          const { error } = await client.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+        }
       } else {
         if (!(await googleAvailable())) {
           setGoogle(false);
@@ -102,9 +104,9 @@ export function SignIn({ failed }: { failed: boolean }) {
       const status = (error as { status?: number } | null)?.status;
       setMessage(
         e && status === 429
-          ? "Email sending limit reached. Please wait before requesting another link. If the limit persists, try again later."
+          ? "Too many requests. Please try again later."
           : e
-          ? "We couldn’t send the sign-in link. Check your email address or try again later."
+          ? "Unable to continue. Check your email and password, and confirm your email if required."
           : "Google sign-in is unavailable. Please try again later.",
       );
     } finally {
@@ -123,7 +125,7 @@ export function SignIn({ failed }: { failed: boolean }) {
           <div className="eyebrow">
             <Boxes size={20} /> My parcels
           </div>
-          <h1>Sign in to ParcelIQ</h1>
+          <h1>{register ? "Create your ParcelIQ account" : "Sign in to ParcelIQ"}</h1>
           <p className="muted">
             Enter a tracking number once. We’ll save each parcel you track and
             show its latest progress on all your devices.
@@ -179,10 +181,15 @@ export function SignIn({ failed }: { failed: boolean }) {
               required
               placeholder="you@example.com"
             />
+            <label htmlFor="password">Password</label>
+            <input id="password" name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 8 : undefined} required />
             <button className="button primary" disabled={busy}>
-              <Mail size={18} /> Email me a sign-in link
+              <Mail size={18} /> {register ? "Create account" : "Sign in"}
             </button>
           </form>
+          <button type="button" className="customer-link" disabled={busy} onClick={() => { setRegister(!register); setMessage(""); }}>
+            {register ? "Already have an account? Sign in" : "New to ParcelIQ? Create an account"}
+          </button>
           {message && <p role="status">{message}</p>}
           <Link href="/?guest" className="customer-link">
             Track without signing in

@@ -56,6 +56,9 @@ export function SignIn({ failed }: { failed: boolean }) {
   const [register, setRegister] = useState(false);
   const [mode, setMode] = useState<"normal" | "verify" | "forgot">("normal");
   const [address, setAddress] = useState("");
+  const [pendingEmail, setPendingEmail] = useState(() => { try { return sessionStorage.getItem("parceliq.pendingVerification") || ""; } catch { return ""; } });
+  function rememberVerification(email: string) { setPendingEmail(email); try { sessionStorage.setItem("parceliq.pendingVerification", email); } catch {} }
+  function resumeVerification() { setAddress(pendingEmail); setMode("verify"); setMessage(""); }
   const [google, setGoogle] = useState<boolean | null>(null);
   const [check, setCheck] = useState(0);
   useEffect(() => {
@@ -94,7 +97,7 @@ export function SignIn({ failed }: { failed: boolean }) {
         } else if (register) {
           const { data, error } = await client.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } });
           if (error) throw error;
-          if (!data.session) { setMode("verify"); setMessage("Check your inbox and spam folder. If no email arrives, request another confirmation below."); }
+          if (!data.session) { rememberVerification(email); setMode("verify"); setMessage("Check your inbox and spam folder. If no email arrives, request another confirmation below."); }
         } else {
           const { error } = await client.auth.signInWithPassword({ email, password });
           if (error) throw error;
@@ -113,7 +116,7 @@ export function SignIn({ failed }: { failed: boolean }) {
     } catch (error) {
       const status = (error as { status?: number } | null)?.status;
       const code = (error as { code?: string } | null)?.code;
-      if (code === "email_not_confirmed") setMode("verify");
+      if (code === "email_not_confirmed") { rememberVerification(email); setMode("verify"); }
       setMessage(
         e && status === 429
           ? "Too many requests. Please try again later."
@@ -210,7 +213,9 @@ export function SignIn({ failed }: { failed: boolean }) {
             {mode !== "normal" ? "Back to sign in" : register ? "Already have an account? Sign in" : "New to ParcelIQ? Create an account"}
           </button>
           {mode === "normal" && !register && <button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("forgot"); setMessage(""); }}>Forgot password?</button>}
+          {mode === "normal" && !register && pendingEmail && <button type="button" className="customer-link" disabled={busy} onClick={resumeVerification}>Resend verification email</button>}
           {message && <p role="status">{message}</p>}
+          <a href="https://parceliq.terrietanathoms43.chatgpt.site/staff/sign-in" className="customer-link">Staff login <ArrowUpRight size={15} /></a>
           <Link href="/?guest" className="customer-link">
             Track without signing in
           </Link>

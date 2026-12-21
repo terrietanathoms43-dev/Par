@@ -145,10 +145,9 @@ export function SignIn({ failed }: { failed: boolean }) {
           </div>
           <h1>{mode === "verify" ? "Verify your email" : mode === "forgot" ? "Reset your password" : register ? "Create your ParcelIQ account" : "Sign in to ParcelIQ"}</h1>
           <p className="muted">
-            Enter a tracking number once. We’ll save each parcel you track and
-            show its latest progress on all your devices.
+            {mode === "verify" ? "Check your inbox and spam folder for your confirmation email." : mode === "forgot" ? "Enter the email associated with your account to request a password reset link." : "Enter a tracking number once. We’ll save each parcel you track and show its latest progress on all your devices."}
           </p>
-          <button
+          {mode === "normal" && <><button
             className="button secondary"
             disabled={busy || google !== true}
             onClick={() => start()}
@@ -188,7 +187,7 @@ export function SignIn({ failed }: { failed: boolean }) {
           {google === false && (
             <small>Google sign-in isn’t available yet.</small>
           )}
-          <div className="account-or">or</div>
+          <div className="account-or">or</div></>}
           <form onSubmit={start}>
             <label htmlFor="email">Email address</label>
             <input
@@ -210,7 +209,7 @@ export function SignIn({ failed }: { failed: boolean }) {
           <button type="button" className="customer-link" disabled={busy} onClick={() => { setRegister(mode === "normal" ? !register : false); setMode("normal"); setMessage(""); }}>
             {mode !== "normal" ? "Back to sign in" : register ? "Already have an account? Sign in" : "New to ParcelIQ? Create an account"}
           </button>
-          {mode === "normal" && <><button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("forgot"); setMessage(""); }}>Forgot password?</button><button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("verify"); setMessage(""); }}>Resend verification email</button></>}
+          {mode === "normal" && !register && <button type="button" className="customer-link" disabled={busy} onClick={() => { setMode("forgot"); setMessage(""); }}>Forgot password?</button>}
           {message && <p role="status">{message}</p>}
           <Link href="/?guest" className="customer-link">
             Track without signing in

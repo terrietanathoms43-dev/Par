@@ -119,6 +119,7 @@ export function TrackingPage({
         </div>
       </header>
       <main className="public-main">
+        <div style={{display:"flex", justifyContent:"flex-end", padding:"8px 0"}}><a href="https://parceliq.terrietanathoms43.chatgpt.site/staff/sign-in" className="customer-link">Staff login <ArrowUpRight size={14} /></a></div>
         {lookup ? (
           <section className="tracking-layout">
             <div className="tracking-top">
